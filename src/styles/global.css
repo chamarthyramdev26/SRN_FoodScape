@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme {
+  --color-racing-red: #D71920;
+  --color-racing-red-dark: #B01218;
+  --color-warm-ivory: #F7F0E5;
+  --color-warm-ivory-light: #FCF9F4;
+  --color-warm-ivory-dark: #EDE1CF;
+  --color-deep-black: #171717;
+  --color-golden-yellow: #E9B84C;
+  --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--color-warm-ivory);
+    color: var(--color-deep-black);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, h5, h6, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-racing-red);
+    outline-offset: 2px;
+  }
+}
+
+/* Custom utility classes */
+.srn-card-shadow {
+  box-shadow: var(--shadow-sm);
+}
+
+.srn-card-shadow-hover {
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.srn-card-shadow-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+
+.srn-red-glow {
+  box-shadow: var(--shadow-red);
+}
+
+/* Subtle dot pattern for hero/accent sections */
+.srn-ivory-pattern {
+  background-image: radial-gradient(rgba(23, 23, 23, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

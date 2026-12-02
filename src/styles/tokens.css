@@ -1,0 +1,49 @@
+/* SRN FOODSCAPE Design Tokens
+ * Theme: Racing Red × Warm Ivory
+ */
+
+:root {
+  /* Brand Colors */
+  --color-racing-red: #D71920;
+  --color-racing-red-dark: #B01218;
+  --color-racing-red-light: #FDE8E9;
+
+  --color-warm-ivory: #F7F0E5;
+  --color-warm-ivory-light: #FCF9F4;
+  --color-warm-ivory-dark: #EDE1CF;
+
+  --color-deep-black: #171717;
+  --color-charcoal: #2B2B2B;
+  --color-muted-ink: #5C554E;
+
+  --color-golden-yellow: #E9B84C;
+  --color-golden-yellow-dark: #C9962B;
+  --color-golden-yellow-light: #FDF6E3;
+
+  --color-white: #FFFFFF;
+
+  /* Semantic Surfaces & Borders */
+  --surface-page: var(--color-warm-ivory);
+  --surface-card: var(--color-white);
+  --surface-elevated: var(--color-warm-ivory-light);
+  --border-subtle: rgba(23, 23, 23, 0.08);
+  --border-strong: rgba(23, 23, 23, 0.16);
+
+  /* Typography */
+  --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(23, 23, 23, 0.05);
+  --shadow-sm: 0 4px 12px rgba(23, 23, 23, 0.06);
+  --shadow-md: 0 10px 28px rgba(23, 23, 23, 0.08);
+  --shadow-lg: 0 20px 44px rgba(23, 23, 23, 0.12);
+  --shadow-red: 0 10px 24px rgba(215, 25, 32, 0.24);
+
+  /* Radii */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.75rem;
+  --radius-pill: 9999px;
+}
