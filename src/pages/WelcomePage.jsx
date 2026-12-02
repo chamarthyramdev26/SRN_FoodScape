@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, MapPin, Sparkles, UtensilsCrossed } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Badge } from '../components/common/Badge';
+import { BrandLogo } from '../components/common/BrandLogo';
 import { Button } from '../components/common/Button';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { BRAND_INFO } from '../services/mockData';
@@ -29,9 +30,7 @@ export function WelcomePage() {
 
       <header className="relative z-10 mx-auto w-full max-w-6xl px-6 pt-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#D71920] font-display text-lg font-black text-white">
-            SRN
-          </div>
+          <BrandLogo variant="compact" className="h-10 w-auto rounded-lg" />
           <span className="font-display text-lg font-extrabold tracking-tight text-white">
             {BRAND_INFO.name}
           </span>

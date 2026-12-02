@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { MessageSquarePlus, Star } from 'lucide-react';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { EmptyState } from '../components/common/EmptyState';
+import { SodaFizzGraphic } from '../components/common/FoodGraphics';
 import { Input } from '../components/common/Input';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { useMenu } from '../hooks/useMenu';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { apiRequest } from '../services/apiClient';
 
 export function ReviewsPage() {
   const { isAuthenticated } = useAuth();
   const { products } = useMenu();
+  const prefersReduced = useReducedMotion();
 
   const [reviews, setReviews] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -66,7 +70,10 @@ export function ReviewsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="relative mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 overflow-hidden">
+      <div className="pointer-events-none absolute -top-6 right-4 hidden lg:block">
+        <SodaFizzGraphic opacity={0.14} className="h-32 w-24" />
+      </div>
       <PageHeader
         title="Customer Reviews"
         subtitle="Verified feedback with customer privacy protection (first name & initial only)."
@@ -82,24 +89,31 @@ export function ReviewsPage() {
               actionTo="/menu"
             />
           ) : (
-            reviews.map((review) => (
-              <Card key={review.id} padding="p-6" className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-1 text-[#E9B84C]">
-                    {Array.from({ length: review.rating }).map((_, idx) => (
-                      <Star key={idx} className="h-4 w-4 fill-current" aria-hidden="true" />
-                    ))}
+            reviews.map((review, index) => (
+              <motion.div
+                key={review.id}
+                initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: Math.min(index * 0.05, 0.25) }}
+              >
+                <Card padding="p-6" className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-1 text-[#E9B84C]">
+                      {Array.from({ length: review.rating }).map((_, idx) => (
+                        <Star key={idx} className="h-4 w-4 fill-current" aria-hidden="true" />
+                      ))}
+                    </div>
+                    <Badge tone="ivory">{review.item}</Badge>
                   </div>
-                  <Badge tone="ivory">{review.item}</Badge>
-                </div>
-                <p className="text-sm sm:text-base text-[#171717] leading-relaxed">
-                  “{review.comment}”
-                </p>
-                <div className="flex items-center justify-between text-xs text-[#5C554E] pt-2 border-t border-[#171717]/8">
-                  <span className="font-bold text-[#171717]">{review.author}</span>
-                  <span>{review.date}</span>
-                </div>
-              </Card>
+                  <p className="text-sm sm:text-base text-[#171717] leading-relaxed">
+                    “{review.comment}”
+                  </p>
+                  <div className="flex items-center justify-between text-xs text-[#5C554E] pt-2 border-t border-[#171717]/8">
+                    <span className="font-bold text-[#171717]">{review.author}</span>
+                    <span>{review.date}</span>
+                  </div>
+                </Card>
+              </motion.div>
             ))
           )}
         </div>
@@ -186,10 +200,12 @@ export function ReviewsPage() {
                     </span>
                     <div className="flex gap-2">
                       {[1, 2, 3, 4, 5].map((value) => (
-                        <button
+                        <motion.button
                           key={value}
                           type="button"
                           onClick={() => setRating(value)}
+                          whileTap={prefersReduced ? undefined : { scale: 0.9 }}
+                          whileHover={prefersReduced ? undefined : { scale: 1.08 }}
                           className={[
                             'flex h-9 w-9 items-center justify-center rounded-xl border cursor-pointer transition-colors',
                             value <= rating
@@ -199,7 +215,7 @@ export function ReviewsPage() {
                           aria-label={`Rate ${value} stars`}
                         >
                           <Star className="h-4 w-4 fill-current" />
-                        </button>
+                        </motion.button>
                       ))}
                     </div>
                   </div>

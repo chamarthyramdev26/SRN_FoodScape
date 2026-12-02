@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
-  Bell,
-  Flame,
+  Clock,
   MapPin,
   Sparkles,
   Star,
@@ -13,22 +12,46 @@ import {
 import { Link } from 'react-router-dom';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
-import { Card } from '../components/common/Card';
 import { FoodArtwork } from '../components/common/FoodArtwork';
+import {
+  SodaFizzGraphic,
+  SugarcaneStalkGraphic,
+} from '../components/common/FoodGraphics';
 import { LoadingState } from '../components/common/LoadingState';
 import { ProductCard } from '../components/common/ProductCard';
+import { SugarcaneSpotlight } from '../components/common/SugarcaneSpotlight';
 import { useMenu } from '../hooks/useMenu';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useStoreStatus } from '../hooks/useStoreStatus';
 import { apiRequest } from '../services/apiClient';
-import {
-  ANNOUNCEMENTS,
-  BRAND_INFO,
-  PROMOTIONS,
-} from '../services/mockData';
+import { BRAND_INFO } from '../services/mockData';
+import { formatCurrency } from '../utils/formatters';
+
+const WHY_CHOOSE_US = [
+  {
+    num: '01',
+    title: 'Pressed & Tossed Fresh',
+    detail:
+      'Every sugarcane pour, masala mixture, and soda is prepared to order — never pre-packed.',
+  },
+  {
+    num: '02',
+    title: '10–15 Min Prep Target',
+    detail:
+      'Item-wise preparation estimates keep your campus pickup predictable between classes.',
+  },
+  {
+    num: '03',
+    title: 'VIT-AP Main Gate Pickup',
+    detail:
+      'Zero delivery surcharges. Collect at the Main Gate and pay via UPI or Cash on handover.',
+  },
+];
 
 export function HomePage() {
   const reducedMotion = useReducedMotion();
   const { categories, products, loading } = useMenu();
+  const { businessStatus, offers } = useStoreStatus();
   const [reviews, setReviews] = useState([]);
 
   useEffect(() => {
@@ -37,49 +60,73 @@ export function HomePage() {
       .catch(() => setReviews([]));
   }, []);
 
-  const featuredItems = products.filter((item) => item.isFeatured).slice(0, 4);
-  const heroCombo = products.find((p) => p.sku === 'srn-07') || featuredItems[0];
+  const sugarcaneHero =
+    products.find((p) => p.sku === 'srn-sc-250') ||
+    products.find((p) => p.sku === 'srn-sc-300') ||
+    products[0];
+  const masalaHero =
+    products.find((p) => p.sku === 'srn-mm-tomato') ||
+    products.find((p) => p.category === 'masala-mixture');
+  const sodaHero =
+    products.find((p) => p.sku === 'srn-sd-suganda') ||
+    products.find((p) => p.category === 'soda');
+
+  const bestSellers = products.slice(0, 4);
+  const categoryCards = categories
+    .filter((c) => c.slug !== 'all')
+    .map((cat) => {
+      const lead = products.find((p) => p.category === cat.slug);
+      return { ...cat, imageUrl: lead?.imageUrl || null, palette: lead?.palette };
+    });
 
   return (
-    <div className="space-y-16 pb-12">
-      {/* Hero Section */}
+    <div>
+      {/* 1. ART-DIRECTED CINEMATIC HERO (Deep Black × Racing Red × Layered Food Photos) */}
       <section className="relative overflow-hidden bg-[#171717] text-[#F7F0E5]">
         <div
-          className="pointer-events-none absolute -top-24 right-0 h-80 w-80 rounded-full bg-[#D71920]/30 blur-3xl"
+          className="pointer-events-none absolute -top-24 -right-24 h-96 w-96 rounded-full bg-[#D71920]/35 blur-3xl"
           aria-hidden="true"
         />
-        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+        <div
+          className="pointer-events-none absolute bottom-0 left-0 h-56 w-56 rounded-full bg-[#E9B84C]/15 blur-3xl"
+          aria-hidden="true"
+        />
+
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
           <div className="grid gap-10 lg:grid-cols-12 items-center">
             <motion.div
-              className="lg:col-span-7 space-y-6"
+              className="lg:col-span-6 space-y-5"
               initial={reducedMotion ? false : { opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5 }}
+              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
             >
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="gold">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   {BRAND_INFO.acronymMeaning}
                 </Badge>
-                <Badge tone="red">
-                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                  {BRAND_INFO.pickupLocation}
+                <Badge tone="ivory" className="!bg-white/10 !text-white !border-white/20">
+                  <Clock className="h-3.5 w-3.5 text-[#E9B84C]" aria-hidden="true" />
+                  Estimated Prep: 10–15 mins
                 </Badge>
               </div>
 
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.05]">
-                {BRAND_INFO.name}
-                <span className="mt-2 block text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#E9B84C]">
-                  {BRAND_INFO.tagline}
-                </span>
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.02]">
+                BIG FLAVOURS.
+                <span className="block text-[#E9B84C]">BOLD REFRESHMENT.</span>
               </h1>
 
-              <p className="max-w-xl text-base sm:text-lg text-[#F7F0E5]/80 leading-relaxed">
-                Skip the queue. Browse freshly made snacks, bold chilled drinks, and
-                campus-favorite nibbles — collect right at{' '}
-                <strong className="text-white">{BRAND_INFO.pickupLocation}</strong> and
-                pay via <strong className="text-white">UPI or Cash</strong> on pickup.
+              <p className="max-w-lg text-sm sm:text-base text-[#F7F0E5]/80 leading-relaxed">
+                Freshly pressed refreshments, street-style snacks and bold flavours,
+                prepared fresh for collection at{' '}
+                <strong className="text-white">{BRAND_INFO.pickupLocation}</strong>.
               </p>
+
+              {businessStatus && !businessStatus.isOpen && (
+                <div className="rounded-xl border border-[#E9B84C]/40 bg-[#D71920]/20 px-4 py-2.5 text-xs font-semibold text-[#E9B84C]">
+                  Currently Closed • {businessStatus.nextOpeningText} (Browsing available)
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link to="/menu">
@@ -89,47 +136,97 @@ export function HomePage() {
                     <ArrowRight className="h-5 w-5" aria-hidden="true" />
                   </Button>
                 </Link>
-                <Link to="/orders/track">
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    className="!bg-white/10 !text-white !border-white/20 hover:!bg-white/20"
-                  >
-                    Track Order
+                <Link to="/menu?category=sugarcane-juice">
+                  <Button size="lg" variant="gold">
+                    Order Sugarcane • ₹30
                   </Button>
                 </Link>
               </div>
             </motion.div>
 
-            {/* Hero Showcase Card */}
+            {/* Layered Multi-Product Photographic Composition */}
             <motion.div
-              className="lg:col-span-5"
+              className="lg:col-span-6 relative"
               initial={reducedMotion ? false : { opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.5, delay: 0.1 }}
+              transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
             >
-              <div className="rounded-3xl border border-white/10 bg-white/5 p-4 backdrop-blur-sm">
-                <div className="aspect-[4/3] overflow-hidden rounded-2xl">
+              <SugarcaneStalkGraphic
+                className="pointer-events-none absolute -top-6 -right-4 h-24 w-24 text-[#E9B84C]"
+                opacity={0.22}
+              />
+              <SodaFizzGraphic
+                className="pointer-events-none absolute -bottom-5 -left-4 h-20 w-20 text-[#F7F0E5]"
+                opacity={0.18}
+              />
+              <div className="grid grid-cols-12 gap-3 items-stretch">
+                {/* Main Tall Image */}
+                <Link
+                  to={sugarcaneHero ? `/menu/${sugarcaneHero.id}` : '/menu'}
+                  className="col-span-7 relative aspect-[4/5] rounded-2xl overflow-hidden border-2 border-[#D71920]/60 shadow-2xl group"
+                >
                   <FoodArtwork
-                    palette={{ bg: '#D71920', accent: '#E9B84C', icon: 'flame' }}
-                    label="SRN Signature Combo"
-                    size="lg"
-                    className="h-full w-full"
+                    imageUrl={sugarcaneHero?.imageUrl}
+                    palette={{ bg: '#D71920', accent: '#E9B84C', icon: 'cup' }}
+                    label="Fresh Sugarcane Juice"
+                    className="h-full w-full transition-transform duration-500 group-hover:scale-105"
                   />
-                </div>
-                <div className="mt-4 flex items-center justify-between gap-4 px-1">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#E9B84C]">
-                      Campus Bestseller
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                  <div className="absolute top-3 left-3">
+                    <Badge tone="red">BEST REFRESHMENT</Badge>
+                  </div>
+                  <div className="absolute bottom-3 left-3 right-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#E9B84C]">
+                      Cold-Pressed
                     </p>
-                    <p className="font-display text-lg font-bold text-white">
-                      {heroCombo ? heroCombo.name : 'SRN Gate-Side Combo'}
+                    <p className="font-display text-lg font-extrabold text-white">
+                      Sugarcane Juice • From ₹30
                     </p>
                   </div>
-                  <Link to={heroCombo ? `/menu/${heroCombo.id}` : '/menu'}>
-                    <Button size="sm" variant="gold">
-                      {heroCombo ? `View ₹${heroCombo.price}` : 'Browse'}
-                    </Button>
+                </Link>
+
+                {/* Stacked Secondary Images */}
+                <div className="col-span-5 grid grid-rows-2 gap-3">
+                  <Link
+                    to={masalaHero ? `/menu/${masalaHero.id}` : '/menu'}
+                    className="relative rounded-2xl overflow-hidden border border-white/15 shadow-xl group"
+                  >
+                    <FoodArtwork
+                      imageUrl={masalaHero?.imageUrl}
+                      palette={{ bg: '#171717', accent: '#E9B84C', icon: 'flame' }}
+                      label={masalaHero?.name || 'Masala Mixture'}
+                      className="h-full w-full transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                    <div className="absolute bottom-2.5 left-3 right-3">
+                      <p className="font-display text-sm font-extrabold text-white">
+                        {masalaHero?.name || 'Masala Mixture'}
+                      </p>
+                      <p className="text-xs font-bold text-[#E9B84C]">
+                        {formatCurrency(masalaHero?.price || 45)}
+                      </p>
+                    </div>
+                  </Link>
+
+                  <Link
+                    to={sodaHero ? `/menu/${sodaHero.id}` : '/menu'}
+                    className="relative rounded-2xl overflow-hidden border border-white/15 shadow-xl group"
+                  >
+                    <FoodArtwork
+                      imageUrl={sodaHero?.imageUrl}
+                      palette={{ bg: '#D71920', accent: '#F7F0E5', icon: 'cup' }}
+                      label={sodaHero?.name || 'Chilled Soda'}
+                      className="h-full w-full transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                    <div className="absolute bottom-2.5 left-3 right-3">
+                      <p className="font-display text-sm font-extrabold text-white">
+                        {sodaHero?.name || 'Chilled Soda'}
+                      </p>
+                      <p className="text-xs font-bold text-[#E9B84C]">
+                        {formatCurrency(sodaHero?.price || 30)}
+                      </p>
+                    </div>
                   </Link>
                 </div>
               </div>
@@ -138,156 +235,192 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Category Navigation */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#D71920]">
-              Browse by Craving
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#171717]">
-              Categories
-            </h2>
-          </div>
-          <Link
-            to="/menu"
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-[#D71920] hover:underline"
-          >
-            View Full Menu <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+      {/* 2. SIGNATURE SUGARCANE CAMPAIGN (Racing Red Campaign Band) */}
+      <motion.section
+        initial={reducedMotion ? false : { opacity: 0, y: 20 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+        className="bg-[#F7F0E5] py-12"
+      >
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <SugarcaneSpotlight products={products} />
         </div>
+      </motion.section>
 
-        <div className="grid gap-4 grid-cols-2 md:grid-cols-5">
-          {categories.map((cat) => (
-            <Link
-              key={cat.id}
-              to={cat.slug === 'all' ? '/menu' : `/menu?category=${cat.slug}`}
-              className="group rounded-2xl border border-[#171717]/10 bg-white p-4 srn-card-shadow srn-card-shadow-hover"
-            >
-              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#F7F0E5] text-[#D71920] group-hover:bg-[#D71920] group-hover:text-white transition-colors">
-                <Flame className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <h3 className="font-display text-base font-bold text-[#171717]">
-                {cat.name}
-              </h3>
-              <p className="mt-1 text-xs text-[#5C554E] line-clamp-2">
-                {cat.description}
+      {/* 3. IMAGE-LED CATEGORY EXPLORATION (Warm Ivory) */}
+      <section className="bg-[#FCF9F4] py-12 border-y border-[#171717]/8">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-7">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#D71920]">
+                Curated Menu
               </p>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* Featured Food Items */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#D71920]">
-              Handpicked Freshness
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#171717]">
-              Featured Items
-            </h2>
-          </div>
-          <Link to="/menu">
-            <Button variant="outline" size="sm">
-              Explore All {products.length} Items
-            </Button>
-          </Link>
-        </div>
-
-        {loading ? (
-          <LoadingState label="Loading featured items..." count={4} />
-        ) : (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {featuredItems.map((item) => (
-              <ProductCard key={item.id} item={item} />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Offers / Promotions Placeholder */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mb-6">
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#D71920]">
-            Offers & Perks
-          </p>
-          <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#171717]">
-            Promotions
-          </h2>
-        </div>
-
-        <div className="grid gap-6 md:grid-cols-2">
-          {PROMOTIONS.map((promo) => (
-            <Card
-              key={promo.id}
-              className={
-                promo.accent === 'red'
-                  ? '!bg-[#D71920] !text-white !border-none'
-                  : '!bg-[#171717] !text-white !border-none'
-              }
-              padding="p-6 sm:p-8"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <Badge tone="gold">{promo.tag}</Badge>
-                <Tag className="h-5 w-5 text-[#E9B84C]" aria-hidden="true" />
-              </div>
-              <h3 className="mt-4 font-display text-2xl font-extrabold">
-                {promo.title}
-              </h3>
-              <p className="mt-2 text-sm text-white/80 leading-relaxed">
-                {promo.description}
-              </p>
-              <div className="mt-5 flex items-center justify-between gap-4 pt-4 border-t border-white/15">
-                <span className="font-mono text-xs font-bold tracking-wider text-[#E9B84C]">
-                  {promo.code}
-                </span>
-                <Link to="/menu">
-                  <Button size="sm" variant="gold">
-                    Browse Menu
-                  </Button>
-                </Link>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </section>
-
-      {/* Announcements & Customer Reviews */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid gap-8 lg:grid-cols-12">
-          {/* Announcements */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <Bell className="h-5 w-5 text-[#D71920]" aria-hidden="true" />
-              <h2 className="font-display text-2xl font-extrabold text-[#171717]">
-                Announcements
+              <h2 className="font-display text-2xl sm:text-3xl font-black text-[#171717]">
+                Explore Categories
               </h2>
             </div>
-            <div className="space-y-4">
-              {ANNOUNCEMENTS.map((ann) => (
-                <Card key={ann.id} padding="p-5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#D71920]">
-                    {ann.date}
+            <Link
+              to="/menu"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#D71920] hover:underline"
+            >
+              View Full Menu <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-3">
+            {categoryCards.map((cat) => (
+              <Link
+                key={cat.id}
+                to={`/menu?category=${cat.slug}`}
+                className="group relative aspect-[16/10] overflow-hidden rounded-2xl bg-[#171717] shadow-md"
+              >
+                <FoodArtwork
+                  imageUrl={cat.imageUrl}
+                  palette={cat.palette}
+                  label={cat.name}
+                  className="h-full w-full transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+                <div className="absolute bottom-4 left-5 right-5 flex items-end justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-xl font-black text-white">
+                      {cat.name}
+                    </h3>
+                    <p className="text-xs text-[#F7F0E5]/80 line-clamp-1 mt-0.5">
+                      {cat.description}
+                    </p>
+                  </div>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D71920] text-white group-hover:bg-[#E9B84C] group-hover:text-[#171717] transition-colors">
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </span>
-                  <h3 className="mt-1 font-display text-lg font-bold text-[#171717]">
-                    {ann.title}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 4. BEST-SELLING / FEATURED PRODUCTS GRID */}
+      <section className="bg-[#F7F0E5] py-12">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-7">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#D71920]">
+                Fresh from the Counter
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-black text-[#171717]">
+                Featured Products
+              </h2>
+            </div>
+            <Link to="/menu">
+              <Button variant="outline" size="sm">
+                All {products.length} Items
+              </Button>
+            </Link>
+          </div>
+
+          {loading ? (
+            <LoadingState label="Loading menu..." count={4} />
+          ) : (
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {bestSellers.map((item, idx) => (
+                <ProductCard key={item.id} item={item} index={idx} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 5. WHY CHOOSE US (Editorial Deep Black Band — No Generic White Boxes) */}
+      <section className="bg-[#171717] text-[#F7F0E5] py-12">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="grid gap-8 lg:grid-cols-12 items-center">
+            <div className="lg:col-span-4 space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#E9B84C]">
+                The SRN Standard
+              </p>
+              <h2 className="font-display text-3xl font-black text-white">
+                Built for Fast Campus Pickups
+              </h2>
+              <p className="text-sm text-[#F7F0E5]/75">
+                Collect directly at {BRAND_INFO.pickupLocation} with zero advance payment.
+              </p>
+            </div>
+            <div className="lg:col-span-8 grid gap-6 sm:grid-cols-3">
+              {WHY_CHOOSE_US.map((item) => (
+                <div
+                  key={item.num}
+                  className="border-t-2 border-[#D71920] pt-4 space-y-2"
+                >
+                  <span className="font-display text-3xl font-black text-[#E9B84C]">
+                    {item.num}
+                  </span>
+                  <h3 className="font-display text-lg font-extrabold text-white">
+                    {item.title}
                   </h3>
-                  <p className="mt-1.5 text-sm text-[#5C554E] leading-relaxed">
-                    {ann.message}
+                  <p className="text-xs sm:text-sm text-[#F7F0E5]/75 leading-relaxed">
+                    {item.detail}
                   </p>
-                </Card>
+                </div>
               ))}
             </div>
           </div>
+        </div>
+      </section>
 
-          {/* Customer Reviews Placeholder */}
-          <div className="lg:col-span-7 space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <h2 className="font-display text-2xl font-extrabold text-[#171717]">
-                Customer Reviews
-              </h2>
+      {/* 6. OFFERS & EDITORIAL REVIEWS */}
+      <section className="bg-[#F7F0E5] py-12">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-10">
+          {offers.length > 0 && (
+            <div className="grid gap-5 md:grid-cols-2">
+              {offers.slice(0, 2).map((promo, idx) => (
+                <div
+                  key={promo.id}
+                  className={[
+                    'rounded-2xl p-6 text-white flex flex-col justify-between gap-4 shadow-md',
+                    idx % 2 === 0 ? 'bg-[#D71920]' : 'bg-[#171717]',
+                  ].join(' ')}
+                >
+                  <div className="flex items-center justify-between">
+                    <Badge tone="gold">
+                      {promo.discount_type === 'FIXED'
+                        ? `FLAT ₹${promo.discount_value} OFF`
+                        : `${promo.discount_value}% OFF`}
+                    </Badge>
+                    <Tag className="h-4 w-4 text-[#E9B84C]" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-xl font-black">{promo.title}</h3>
+                    <p className="text-xs sm:text-sm text-white/80 mt-1">
+                      {promo.description || promo.banner_text}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-white/15">
+                    <span className="font-mono text-xs font-bold text-[#E9B84C]">
+                      CODE: {promo.code}
+                    </span>
+                    <Link to="/menu">
+                      <Button size="sm" variant="gold">
+                        Apply at Checkout
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div>
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#D71920]">
+                  Verified Feedback
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl font-black text-[#171717]">
+                  Customer Reviews
+                </h2>
+              </div>
               <Link
                 to="/reviews"
                 className="text-sm font-bold text-[#D71920] hover:underline"
@@ -295,26 +428,45 @@ export function HomePage() {
                 All Reviews →
               </Link>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {reviews.slice(0, 2).map((review) => (
-                <Card key={review.id} padding="p-5" className="flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center gap-1 text-[#E9B84C]">
-                      {Array.from({ length: review.rating }).map((_, idx) => (
-                        <Star key={idx} className="h-4 w-4 fill-current" aria-hidden="true" />
-                      ))}
+
+            {reviews.length === 0 ? (
+              <div className="rounded-2xl border border-[#171717]/10 bg-white p-6 text-sm text-[#5C554E] flex items-center justify-between">
+                <span>No published reviews yet — share your feedback after ordering!</span>
+                <Link to="/reviews">
+                  <Button size="sm" variant="outline">
+                    Leave a Review
+                  </Button>
+                </Link>
+              </div>
+            ) : (
+              <div className="grid gap-5 md:grid-cols-3">
+                {reviews.slice(0, 3).map((review) => (
+                  <div
+                    key={review.id}
+                    className="rounded-2xl border-l-4 border-[#D71920] bg-white p-5 srn-card-shadow flex flex-col justify-between gap-4"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1 text-[#E9B84C]">
+                        {Array.from({ length: review.rating }).map((_, idx) => (
+                          <Star
+                            key={idx}
+                            className="h-4 w-4 fill-current"
+                            aria-hidden="true"
+                          />
+                        ))}
+                      </div>
+                      <p className="mt-3 text-sm text-[#171717] leading-relaxed">
+                        “{review.comment}”
+                      </p>
                     </div>
-                    <p className="mt-3 text-sm text-[#171717] leading-relaxed">
-                      “{review.comment}”
-                    </p>
+                    <div className="flex items-center justify-between text-xs text-[#5C554E] pt-3 border-t border-[#171717]/8">
+                      <span className="font-bold text-[#171717]">{review.author}</span>
+                      <span>{review.item}</span>
+                    </div>
                   </div>
-                  <div className="mt-4 pt-3 border-t border-[#171717]/8 flex items-center justify-between text-xs text-[#5C554E]">
-                    <span className="font-bold text-[#171717]">{review.author}</span>
-                    <span>{review.item}</span>
-                  </div>
-                </Card>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </section>

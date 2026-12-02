@@ -133,7 +133,7 @@ function createMockSupabase() {
         return builder.exec().then(resolve, reject);
       },
       async exec() {
-        const rows = db[state.table];
+        const rows = db[state.table] || [];
         const match = (row) => {
           const andOk = state.filters.every((fn) => fn(row));
           if (!andOk) return false;
@@ -332,6 +332,11 @@ test('Full customer auth, cart, checkout, isolation, PDF receipt & feedback flow
     supabaseAdmin: mockSupabase,
     jwtSecret: TEST_JWT_SECRET,
   });
+
+  // 0. Health check
+  const healthRes = await request(app).get('/api/health');
+  assert.equal(healthRes.status, 200);
+  assert.deepEqual(healthRes.body, { ok: true, service: 'srn-foodscape-api' });
 
   // 1. Unauthorized access prevention
   const unauthOrders = await request(app).get('/api/orders');

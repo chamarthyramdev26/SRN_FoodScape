@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
-  Compass,
   History,
   LogOut,
   MapPin,
@@ -13,9 +13,11 @@ import {
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
+import { MasalaBowlGraphic } from '../components/common/FoodGraphics';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { apiRequest } from '../services/apiClient';
 import { BRAND_INFO } from '../services/mockData';
 import { formatCurrency } from '../utils/formatters';
@@ -26,12 +28,6 @@ const QUICK_LINKS = [
     title: 'Browse Menu',
     desc: 'Order snacks, coolers & nibbles',
     icon: UtensilsCrossed,
-  },
-  {
-    to: '/orders/track',
-    title: 'Track Active Order',
-    desc: 'Check VIT-AP Main Gate readiness',
-    icon: Compass,
   },
   {
     to: '/orders/history',
@@ -56,6 +52,7 @@ const QUICK_LINKS = [
 export function DashboardPage() {
   const { customer, isAuthenticated, logout } = useAuth();
   const { totalItems, subtotal } = useCart();
+  const prefersReduced = useReducedMotion();
   const [recentOrder, setRecentOrder] = useState(null);
 
   useEffect(() => {
@@ -66,7 +63,10 @@ export function DashboardPage() {
   }, [isAuthenticated]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+    <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8 overflow-hidden">
+      <div className="pointer-events-none absolute -top-6 right-4 hidden lg:block">
+        <MasalaBowlGraphic opacity={0.12} className="h-32 w-32" />
+      </div>
       <PageHeader
         title={isAuthenticated ? `Hello, ${customer.name}` : 'Customer Dashboard'}
         subtitle="Manage your orders, pickup preferences, and account settings from one place."
@@ -89,7 +89,12 @@ export function DashboardPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <motion.div
+        className="grid gap-4 sm:grid-cols-3"
+        initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+      >
         <Card padding="p-5" className="space-y-1">
           <p className="text-xs font-bold uppercase tracking-wider text-[#5C554E]">
             Collection Point
@@ -138,29 +143,36 @@ export function DashboardPage() {
             </p>
           )}
         </Card>
-      </div>
+      </motion.div>
 
       <div>
         <h2 className="font-display text-xl font-extrabold text-[#171717] mb-4">
           Customer Shortcuts
         </h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {QUICK_LINKS.map((item) => {
+          {QUICK_LINKS.map((item, index) => {
             const Icon = item.icon;
             return (
-              <Link key={item.to} to={item.to}>
-                <Card hover padding="p-5" className="h-full flex items-start gap-4">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F7F0E5] text-[#D71920]">
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h3 className="font-display text-base font-bold text-[#171717]">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-[#5C554E]">{item.desc}</p>
-                  </div>
-                </Card>
-              </Link>
+              <motion.div
+                key={item.to}
+                initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: Math.min(index * 0.06, 0.25) }}
+              >
+                <Link to={item.to}>
+                  <Card hover padding="p-5" className="h-full flex items-start gap-4">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F7F0E5] text-[#D71920]">
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h3 className="font-display text-base font-bold text-[#171717]">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-xs text-[#5C554E]">{item.desc}</p>
+                    </div>
+                  </Card>
+                </Link>
+              </motion.div>
             );
           })}
         </div>

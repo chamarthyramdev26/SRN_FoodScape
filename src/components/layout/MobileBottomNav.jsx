@@ -1,12 +1,12 @@
 import { NavLink } from 'react-router-dom';
-import { Compass, Home, ShoppingBag, User, UtensilsCrossed } from 'lucide-react';
+import { History, Home, ShoppingBag, User, UtensilsCrossed } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 
 const MOBILE_TABS = [
   { to: '/home', label: 'Home', icon: Home },
   { to: '/menu', label: 'Menu', icon: UtensilsCrossed },
   { to: '/cart', label: 'Cart', icon: ShoppingBag, showBadge: true },
-  { to: '/orders/track', label: 'Track', icon: Compass },
+  { to: '/orders/history', label: 'Orders', icon: History },
   { to: '/dashboard', label: 'Account', icon: User },
 ];
 

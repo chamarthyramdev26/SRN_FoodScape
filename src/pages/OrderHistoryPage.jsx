@@ -1,28 +1,41 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { Download, Lock, MapPin, Receipt } from 'lucide-react';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { EmptyState } from '../components/common/EmptyState';
+import { ContactNumberLink } from '../components/common/ContactNumberLink';
+import { SugarcaneStalkGraphic } from '../components/common/FoodGraphics';
 import { LoadingState } from '../components/common/LoadingState';
+import { OrderPrepProgress } from '../components/common/OrderPrepProgress';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useAuth } from '../context/AuthContext';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useStoreStatus } from '../hooks/useStoreStatus';
 import { apiRequest, getApiBaseUrl } from '../services/apiClient';
 import { formatCurrency } from '../utils/formatters';
 
 export function OrderHistoryPage() {
   const { isAuthenticated } = useAuth();
+  const { contact } = useStoreStatus();
+  const prefersReduced = useReducedMotion();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) return undefined;
+    const fetchOrders = () => {
+      apiRequest('/api/orders')
+        .then((data) => setOrders(data.orders || []))
+        .catch(() => {})
+        .finally(() => setLoading(false));
+    };
     setLoading(true);
-    apiRequest('/api/orders')
-      .then((data) => setOrders(data.orders || []))
-      .catch(() => setOrders([]))
-      .finally(() => setLoading(false));
+    fetchOrders();
+    const timer = setInterval(fetchOrders, 15000);
+    return () => clearInterval(timer);
   }, [isAuthenticated]);
 
   if (!isAuthenticated) {
@@ -48,13 +61,26 @@ export function OrderHistoryPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="relative mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 overflow-hidden">
+      <div className="pointer-events-none absolute -top-6 right-0 hidden md:block">
+        <SugarcaneStalkGraphic opacity={0.14} className="h-32 w-24" />
+      </div>
       <PageHeader
         title="Order History"
         subtitle="Your past and active orders at VIT-AP Main Gate."
         backTo="/dashboard"
         backLabel="Back to Dashboard"
       />
+
+      <Card padding="p-4" className="mb-6 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-extrabold uppercase tracking-wider text-[#5C554E]">
+          FOR MORE DETAILS, CONTACT US:
+        </span>
+        <ContactNumberLink
+          number={contact.primary}
+          isDemoContact={contact.isDemoContact}
+        />
+      </Card>
 
       {loading ? (
         <LoadingState label="Loading your order history..." count={2} />
@@ -67,8 +93,14 @@ export function OrderHistoryPage() {
         />
       ) : (
         <div className="space-y-4">
-          {orders.map((order) => (
-            <Card key={order.id} padding="p-5 sm:p-6">
+          {orders.map((order, index) => (
+            <motion.div
+              key={order.id}
+              initial={prefersReduced ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: Math.min(index * 0.06, 0.3) }}
+            >
+              <Card padding="p-5 sm:p-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#171717]/8 pb-4">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F7F0E5] text-[#D71920]">
@@ -91,6 +123,10 @@ export function OrderHistoryPage() {
                     {order.pickup_location}
                   </Badge>
                 </div>
+              </div>
+
+              <div className="mt-4">
+                <OrderPrepProgress order={order} />
               </div>
 
               <div className="mt-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -121,14 +157,10 @@ export function OrderHistoryPage() {
                       Receipt
                     </Button>
                   </a>
-                  <Link to="/orders/track">
-                    <Button variant="secondary" size="sm">
-                      Track
-                    </Button>
-                  </Link>
                 </div>
               </div>
             </Card>
+            </motion.div>
           ))}
         </div>
       )}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Banknote, Lock, MapPin, Phone, Smartphone, User } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Banknote, CheckCircle2, Lock, MapPin, Phone, User } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { EmptyState } from '../components/common/EmptyState';
@@ -8,6 +9,8 @@ import { Input } from '../components/common/Input';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useStoreStatus } from '../hooks/useStoreStatus';
 import { apiRequest } from '../services/apiClient';
 import { BRAND_INFO } from '../services/mockData';
 import { formatCurrency } from '../utils/formatters';
@@ -17,12 +20,13 @@ export function CheckoutPage() {
   const navigate = useNavigate();
   const { customer, isAuthenticated } = useAuth();
   const { items, subtotal, setLastOrder, hydrateFromServer } = useCart();
+  const { businessStatus } = useStoreStatus();
+  const prefersReduced = useReducedMotion();
 
   const [customerName, setCustomerName] = useState(customer?.name || '');
   const [customerMobile, setCustomerMobile] = useState(customer?.mobile || '');
-  const [paymentPreference, setPaymentPreference] = useState(
-    customer?.preferredPayment || 'UPI'
-  );
+  const paymentPreference = customer?.preferredPayment || 'Cash';
+  const [offerCode, setOfferCode] = useState('');
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -58,8 +62,8 @@ export function CheckoutPage() {
             Sign in to Place Your Order
           </h1>
           <p className="text-sm text-[#5C554E]">
-            Sign in with your 4-digit MPIN or Google account to place your order, track
-            preparation, and download your PDF receipt. Your cart items will be saved.
+            Sign in with your 4-digit MPIN or Google account to place your order and
+            download your PDF receipt. Your cart items will be saved.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
             <Link to="/login" state={{ from: '/checkout' }}>
@@ -98,6 +102,7 @@ export function CheckoutPage() {
         customerMobile: customerMobile.trim(),
         paymentPreference,
         idempotencyKey,
+        ...(offerCode.trim() ? { offerCode: offerCode.trim().toUpperCase() } : {}),
         items: items.map((i) => ({
           productId: i.productId,
           quantity: i.quantity,
@@ -112,7 +117,10 @@ export function CheckoutPage() {
 
       setLastOrder(data.order);
       await hydrateFromServer();
-      navigate('/order-success', { replace: true });
+      navigate('/order-success', {
+        replace: true,
+        state: { celebrateOrderCode: data.order.order_code },
+      });
     } catch (err) {
       setServerError(err.message || 'Could not place order. Please try again.');
     } finally {
@@ -128,6 +136,26 @@ export function CheckoutPage() {
         backTo="/cart"
         backLabel="Back to Cart"
       />
+
+      <div className="mb-6 flex items-center gap-3 rounded-2xl border border-[#171717]/8 bg-[#FCF9F4] px-4 py-3 text-xs font-bold">
+        <span className="inline-flex items-center gap-1.5 text-[#D71920]">
+          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+          1. Contact Details
+        </span>
+        <span className="h-px flex-1 bg-[#171717]/15" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1.5 text-[#5C554E]">
+          2. Confirm &amp; Collect at {BRAND_INFO.pickupLocation}
+        </span>
+      </div>
+
+      {businessStatus && !businessStatus.isOpen && (
+        <div
+          role="alert"
+          className="mb-6 rounded-2xl border border-[#D71920]/40 bg-[#FDE8E9] p-4 text-sm font-semibold text-[#D71920]"
+        >
+          Store is currently closed ({businessStatus.reason}) — {businessStatus.nextOpeningText}. Ordering is disabled while closed.
+        </div>
+      )}
 
       {serverError && (
         <div
@@ -173,7 +201,7 @@ export function CheckoutPage() {
 
           <Card padding="p-6" className="space-y-4">
             <h2 className="font-display text-xl font-extrabold text-[#171717]">
-              Collection & Payment Preference
+              Collection & Payment
             </h2>
 
             <div className="rounded-xl bg-[#F7F0E5] p-4 flex items-start gap-3">
@@ -188,66 +216,26 @@ export function CheckoutPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <p className="text-sm font-semibold text-[#171717]">
-                Payment Preference (Payable at Collection)
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label
-                  className={[
-                    'flex items-center gap-3 rounded-xl border p-4 cursor-pointer transition-colors',
-                    paymentPreference === 'UPI'
-                      ? 'border-[#D71920] bg-[#FDE8E9]/40'
-                      : 'border-[#171717]/15 bg-white',
-                  ].join(' ')}
-                >
-                  <input
-                    type="radio"
-                    name="paymentPreference"
-                    value="UPI"
-                    checked={paymentPreference === 'UPI'}
-                    onChange={() => setPaymentPreference('UPI')}
-                    className="accent-[#D71920]"
-                  />
-                  <Smartphone className="h-5 w-5 text-[#D71920]" aria-hidden="true" />
-                  <div>
-                    <span className="block text-sm font-bold text-[#171717]">UPI</span>
-                    <span className="block text-xs text-[#5C554E]">Pay at Gate pickup</span>
-                  </div>
-                </label>
-
-                <label
-                  className={[
-                    'flex items-center gap-3 rounded-xl border p-4 cursor-pointer transition-colors',
-                    paymentPreference === 'Cash'
-                      ? 'border-[#D71920] bg-[#FDE8E9]/40'
-                      : 'border-[#171717]/15 bg-white',
-                  ].join(' ')}
-                >
-                  <input
-                    type="radio"
-                    name="paymentPreference"
-                    value="Cash"
-                    checked={paymentPreference === 'Cash'}
-                    onChange={() => setPaymentPreference('Cash')}
-                    className="accent-[#D71920]"
-                  />
-                  <Banknote className="h-5 w-5 text-[#D71920]" aria-hidden="true" />
-                  <div>
-                    <span className="block text-sm font-bold text-[#171717]">Cash</span>
-                    <span className="block text-xs text-[#5C554E]">Pay at Gate pickup</span>
-                  </div>
-                </label>
+            <div className="rounded-xl border border-[#171717]/12 bg-[#FCF9F4] p-4 flex items-start gap-3">
+              <Banknote className="h-5 w-5 text-[#D71920] shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-display text-base font-bold text-[#171717]">
+                  Pay on Delivery
+                </p>
+                <p className="text-xs text-[#5C554E] mt-0.5">
+                  No online or advance payment is collected here.
+                </p>
               </div>
-              <p className="text-xs text-[#5C554E]">
-                Initial payment status will be PENDING. No online or advance payment is
-                collected here.
-              </p>
             </div>
           </Card>
         </div>
 
-        <div className="lg:col-span-5">
+        <motion.div
+          className="lg:col-span-5"
+          initial={prefersReduced ? false : { opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+        >
           <Card padding="p-6" className="space-y-4 sticky top-28">
             <h2 className="font-display text-xl font-extrabold text-[#171717]">
               Items Summary
@@ -265,6 +253,15 @@ export function CheckoutPage() {
               ))}
             </ul>
 
+            <div className="border-t border-[#171717]/10 pt-4 space-y-3">
+              <Input
+                label="Offer Code (Optional)"
+                placeholder="Enter promo code"
+                value={offerCode}
+                onChange={(e) => setOfferCode(e.target.value.toUpperCase())}
+              />
+            </div>
+
             <div className="border-t border-[#171717]/10 pt-4 flex items-center justify-between">
               <span className="font-display text-base font-bold text-[#171717]">
                 Payable on Collection
@@ -274,11 +271,20 @@ export function CheckoutPage() {
               </span>
             </div>
 
-            <Button type="submit" fullWidth size="lg" disabled={submitting}>
-              {submitting ? 'Confirming Order...' : 'Place Pickup Order'}
+            <Button
+              type="submit"
+              fullWidth
+              size="lg"
+              disabled={submitting || (businessStatus && !businessStatus.isOpen)}
+            >
+              {businessStatus && !businessStatus.isOpen
+                ? 'Store Closed'
+                : submitting
+                  ? 'Confirming Order...'
+                  : 'Place Pickup Order'}
             </Button>
           </Card>
-        </div>
+        </motion.div>
       </form>
     </div>
   );

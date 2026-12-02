@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
+import { evaluateBusinessStatus } from '../utils/businessHours.js';
 import { formatIstDateTime } from '../utils/istTime.js';
+import { sanitizeOrderForCustomer } from '../utils/prepTiming.js';
 import { generateOrderReceiptBuffer } from '../utils/receiptPdf.js';
 
 const createOrderSchema = z.object({
@@ -12,6 +14,7 @@ const createOrderSchema = z.object({
     .regex(/^[6-9]\d{9}$/, 'Valid 10-digit Indian mobile number is required'),
   paymentPreference: z.enum(['UPI', 'Cash']),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
+  offerCode: z.string().trim().max(32).optional().nullable(),
   items: z
     .array(
       z.object({
@@ -36,8 +39,28 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
         });
       }
 
-      const { customerName, customerMobile, paymentPreference, items, idempotencyKey } =
-        parsed.data;
+      const {
+        customerName,
+        customerMobile,
+        paymentPreference,
+        items,
+        idempotencyKey,
+        offerCode,
+      } = parsed.data;
+
+      // Enforce store opening hours (Asia/Kolkata)
+      const [{ data: hoursRows }, { data: settingsRow }] = await Promise.all([
+        supabaseAdmin.from('business_hours').select('*'),
+        supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
+      ]);
+      if (hoursRows && hoursRows.length > 0) {
+        const status = evaluateBusinessStatus(hoursRows, settingsRow);
+        if (!status.isOpen) {
+          return res.status(403).json({
+            error: `Store is currently closed (${status.reason || status.nextOpeningText}). ${status.nextOpeningText}`,
+          });
+        }
+      }
 
       const { data: orderResult, error: rpcErr } = await supabaseAdmin.rpc(
         'create_order_atomic',
@@ -48,6 +71,7 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
           p_payment_preference: paymentPreference,
           p_items: items,
           p_idempotency_key: idempotencyKey || null,
+          ...(offerCode ? { p_offer_code: offerCode } : {}),
         }
       );
 
@@ -64,8 +88,7 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
 
       return res.status(orderResult.deduplicated ? 200 : 201).json({
         order: {
-          ...orderResult,
-          istFormattedTime: formatIstDateTime(orderResult.created_at),
+          ...sanitizeOrderForCustomer(orderResult),
           items: orderItems || [],
         },
       });
@@ -87,10 +110,7 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
       }
 
       return res.json({
-        orders: (orders || []).map((o) => ({
-          ...o,
-          istFormattedTime: formatIstDateTime(o.created_at),
-        })),
+        orders: (orders || []).map((o) => sanitizeOrderForCustomer(o)),
       });
     } catch (err) {
       return res.status(500).json({ error: err.message || 'Failed to load orders' });
@@ -112,10 +132,7 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
       }
 
       return res.json({
-        order: {
-          ...order,
-          istFormattedTime: formatIstDateTime(order.created_at),
-        },
+        order: sanitizeOrderForCustomer(order),
       });
     } catch (err) {
       return res.status(500).json({ error: err.message || 'Failed to fetch order' });

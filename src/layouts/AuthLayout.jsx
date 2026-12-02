@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { BrandLogo } from '../components/common/BrandLogo';
 import { BRAND_INFO } from '../services/mockData';
 
 export function AuthLayout() {
@@ -22,9 +23,7 @@ export function AuthLayout() {
       <main className="mx-auto w-full max-w-md my-8">
         <div className="mb-6 text-center">
           <Link to="/" className="inline-flex flex-col items-center gap-2">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#D71920] font-display text-xl font-black text-white shadow-md">
-              SRN
-            </div>
+            <BrandLogo variant="compact" className="h-14 w-auto rounded-xl shadow-md" />
             <span className="font-display text-2xl font-black tracking-tight text-[#171717]">
               {BRAND_INFO.name}
             </span>

@@ -49,6 +49,7 @@ export function createMenuRouter({ supabaseAdmin }) {
             .from('products')
             .select('*')
             .eq('is_available', true)
+            .eq('is_archived', false)
             .order('is_featured', { ascending: false }),
         ]);
 

@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { Badge } from '../../components/common/Badge';
+import { Button } from '../../components/common/Button';
+import { Card } from '../../components/common/Card';
+import { Input } from '../../components/common/Input';
+import { PageHeader } from '../../components/layout/PageHeader';
+import { apiRequest } from '../../services/apiClient';
+
+export function AdminAnnouncementsPage() {
+  const [announcements, setAnnouncements] = useState([]);
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  const [type, setType] = useState('ORDERING');
+  const [displayMode, setDisplayMode] = useState('BANNER');
+  const [expiresAt, setExpiresAt] = useState('');
+
+  const load = async () => {
+    const data = await apiRequest('/api/admin/announcements');
+    setAnnouncements(data.announcements || []);
+  };
+
+  useEffect(() => {
+    load().catch(() => {});
+  }, []);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    await apiRequest('/api/admin/announcements', {
+      method: 'POST',
+      body: {
+        title: title.trim(),
+        message: message.trim(),
+        type,
+        displayMode,
+        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      },
+    });
+    setTitle('');
+    setMessage('');
+    await load();
+  };
+
+  const toggleActive = async (a) => {
+    await apiRequest(`/api/admin/announcements/${a.id}`, {
+      method: 'PATCH',
+      body: { isActive: !a.is_active },
+    });
+    await load();
+  };
+
+  const remove = async (id) => {
+    await apiRequest(`/api/admin/announcements/${id}`, { method: 'DELETE' });
+    await load();
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Announcements"
+        subtitle="Publish banners, strips, and popups for offers, new products, festivals, or temporary closures."
+      />
+
+      <Card padding="p-6">
+        <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2">
+          <Input
+            label="Title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-semibold">Category</label>
+              <select
+                value={type}
+                onChange={(e) => setType(e.target.value)}
+                className="w-full rounded-xl border border-[#171717]/15 bg-white px-3 py-3 text-sm"
+              >
+                <option value="ORDERING">Ordering Update</option>
+                <option value="OFFER">Special Offer</option>
+                <option value="NEW_PRODUCT">New Product</option>
+                <option value="CLOSURE">Temporary Closure</option>
+                <option value="FESTIVAL">Festival Update</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-semibold">Display Mode</label>
+              <select
+                value={displayMode}
+                onChange={(e) => setDisplayMode(e.target.value)}
+                className="w-full rounded-xl border border-[#171717]/15 bg-white px-3 py-3 text-sm"
+              >
+                <option value="BANNER">Banner</option>
+                <option value="STRIP">Strip</option>
+                <option value="POPUP">Popup</option>
+              </select>
+            </div>
+          </div>
+          <Input
+            label="Message"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            required
+          />
+          <Input
+            label="Expires At (Optional)"
+            type="datetime-local"
+            value={expiresAt}
+            onChange={(e) => setExpiresAt(e.target.value)}
+          />
+          <div className="sm:col-span-2">
+            <Button type="submit">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Publish Announcement
+            </Button>
+          </div>
+        </form>
+      </Card>
+
+      <div className="space-y-3">
+        {announcements.map((a) => (
+          <Card key={a.id} padding="p-5" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap gap-2">
+                <Badge tone="gold">{a.type}</Badge>
+                <Badge tone="ivory">{a.display_mode}</Badge>
+                <Badge tone={a.is_active ? 'veg' : 'nonVeg'}>
+                  {a.is_active ? 'Active' : 'Inactive'}
+                </Badge>
+              </div>
+              <h2 className="font-display font-bold text-[#171717]">{a.title}</h2>
+              <p className="text-sm text-[#5C554E]">{a.message}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" onClick={() => toggleActive(a)}>
+                {a.is_active ? 'Hide' : 'Show'}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => remove(a.id)}>
+                <Trash2 className="h-4 w-4 text-[#D71920]" />
+              </Button>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}

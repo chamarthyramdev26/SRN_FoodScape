@@ -29,8 +29,9 @@ export function createFeedbackRouter({ supabaseAdmin, jwtSecret }) {
     try {
       const { data, error } = await supabaseAdmin
         .from('feedback')
-        .select('id, rating, review_text, display_name, created_at, products(name)')
+        .select('id, rating, review_text, display_name, privacy_consent, created_at, products(name)')
         .eq('is_skipped', false)
+        .eq('status', 'APPROVED')
         .order('created_at', { ascending: false })
         .limit(30);
 
@@ -43,7 +44,7 @@ export function createFeedbackRouter({ supabaseAdmin, jwtSecret }) {
           id: row.id,
           rating: row.rating,
           comment: row.review_text || 'Rated without written comment.',
-          author: row.display_name || 'Campus Customer',
+          author: row.privacy_consent === false ? 'Verified Customer' : row.display_name || 'Campus Customer',
           item: row.products?.name || 'SRN Order',
           date: formatIstDateTime(row.created_at),
         })),
