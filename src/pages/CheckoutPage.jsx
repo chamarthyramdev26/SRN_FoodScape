@@ -281,7 +281,7 @@ export function CheckoutPage() {
                 ? 'Store Closed'
                 : submitting
                   ? 'Confirming Order...'
-                  : 'Place Pickup Order'}
+                  : 'PLACE ORDER'}
             </Button>
           </Card>
         </motion.div>
