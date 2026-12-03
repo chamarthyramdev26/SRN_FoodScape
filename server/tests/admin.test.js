@@ -112,6 +112,7 @@ async function createAdminMockSupabase() {
       upsert(payload) { state.action = 'upsert'; state.payload = payload; return builder; },
       delete() { state.action = 'delete'; return builder; },
       eq(col, val) { state.filters.push((r) => r[col] === val); return builder; },
+      neq(col, val) { state.filters.push((r) => r[col] !== val); return builder; },
       in(col, vals) { state.filters.push((r) => vals.includes(r[col])); return builder; },
       gte() { return builder; },
       lte() { return builder; },
@@ -137,6 +138,16 @@ async function createAdminMockSupabase() {
             return row;
           });
           return { data: inserted, error: null };
+        }
+        if (state.action === 'delete') {
+          const kept = [];
+          const removed = [];
+          for (const r of rows) {
+            if (match(r)) removed.push(r);
+            else kept.push(r);
+          }
+          db[state.table] = kept;
+          return { data: removed, error: null };
         }
         if (state.action === 'update') {
           const updated = [];
@@ -876,4 +887,46 @@ test('RECEIVED -> COMPLETED and RECEIVED -> CANCELLED transitions preserve payme
   assert.equal(afterPending.body.summary.pendingOrders, 0);
   assert.equal(afterPending.body.summary.paidAmount, 0);
   assert.equal(afterPending.body.summary.pendingPaymentAmount, 359);
+});
+
+test('Owner-only Reset All Orders clears orders/counters while enforcing RBAC & confirmation', async () => {
+  const mockSupabase = await createAdminMockSupabase();
+  const app = createApp({ supabaseAdmin: mockSupabase, jwtSecret: TEST_JWT_SECRET });
+
+  // Non-owner Admin cannot reset all orders (403)
+  const adminAgent = request.agent(app);
+  await adminAgent.post('/api/admin/auth/login').send({
+    email: 'staff@srnfoodscape.in',
+    password: 'StaffStrongPass123!',
+  });
+  const nonOwnerAttempt = await adminAgent
+    .post('/api/admin/orders/reset-all')
+    .send({ confirm: true, confirmText: 'RESET ALL ORDERS' });
+  assert.equal(nonOwnerAttempt.status, 403);
+
+  // Owner without confirmation text gets 400
+  const ownerAgent = request.agent(app);
+  await ownerAgent.post('/api/admin/auth/login').send({
+    email: 'owner@srnfoodscape.in',
+    password: 'OwnerStrongPass123!',
+  });
+  const badConfirm = await ownerAgent
+    .post('/api/admin/orders/reset-all')
+    .send({ confirm: true, confirmText: 'wrong' });
+  assert.equal(badConfirm.status, 400);
+
+  // Owner with explicit confirmation resets all orders, items, payments, counters
+  const okReset = await ownerAgent
+    .post('/api/admin/orders/reset-all')
+    .send({ confirm: true, confirmText: 'RESET ALL ORDERS' });
+  assert.equal(okReset.status, 200);
+  assert.equal(okReset.body.reset, true);
+  assert.equal(okReset.body.deletedOrdersCount, 1);
+  assert.equal(mockSupabase.db.orders.length, 0);
+  assert.equal(mockSupabase.db.order_items.length, 0);
+  assert.equal(mockSupabase.db.payments.length, 0);
+  assert.equal(mockSupabase.db.daily_order_counters.length, 0);
+  assert.ok(
+    mockSupabase.db.admin_audit_logs.some((l) => l.action === 'ALL_ORDERS_RESET')
+  );
 });

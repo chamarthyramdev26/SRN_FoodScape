@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { recordAuditLog, requireAdminAuth } from '../../middleware/adminAuth.js';
+import { recordAuditLog, requireAdminAuth, requireOwner } from '../../middleware/adminAuth.js';
 import { generateDailyOrdersPdfBuffer } from '../../utils/dailyOrdersPdf.js';
 import {
   formatIstDateLabel,
@@ -226,6 +226,55 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
       return res.send(pdfBuffer);
     } catch (err) {
       return res.status(500).json({ error: err.message || 'Failed to generate daily orders PDF' });
+    }
+  });
+
+  router.post('/reset-all', auth, requireOwner, async (req, res) => {
+    try {
+      if (req.body?.confirm !== true || req.body?.confirmText !== 'RESET ALL ORDERS') {
+        return res.status(400).json({
+          error: 'Explicit confirmation ("RESET ALL ORDERS") is required.',
+        });
+      }
+
+      const { data: existingOrders } = await supabaseAdmin
+        .from('orders')
+        .select('id');
+      const beforeCount = existingOrders?.length || 0;
+
+      const dummyUuid = '00000000-0000-0000-0000-000000000000';
+      await supabaseAdmin.from('admin_notifications').delete().neq('id', dummyUuid);
+      await supabaseAdmin.from('payments').delete().neq('id', dummyUuid);
+      await supabaseAdmin.from('order_items').delete().neq('id', dummyUuid);
+      const { error: delOrdErr } = await supabaseAdmin
+        .from('orders')
+        .delete()
+        .neq('id', dummyUuid);
+
+      if (delOrdErr) {
+        return res.status(500).json({ error: delOrdErr.message || 'Failed to reset orders' });
+      }
+
+      await supabaseAdmin
+        .from('daily_order_counters')
+        .delete()
+        .neq('order_date', '1900-01-01');
+
+      await recordAuditLog(
+        supabaseAdmin,
+        req.admin,
+        'ALL_ORDERS_RESET',
+        'orders',
+        null,
+        { deletedOrdersCount: beforeCount || 0 }
+      );
+
+      return res.json({
+        reset: true,
+        deletedOrdersCount: beforeCount || 0,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'Failed to reset all orders' });
     }
   });
 

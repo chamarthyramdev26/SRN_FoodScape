@@ -6,6 +6,7 @@ import {
   Download,
   FileDown,
   RefreshCw,
+  RotateCcw,
   Search,
   XCircle,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest, getApiBaseUrl } from '../../services/apiClient';
 import { formatCurrency } from '../../utils/formatters';
 
@@ -29,6 +31,7 @@ function getTodayIstKey() {
 }
 
 export function AdminOrdersPage() {
+  const { admin } = useAdminAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const targetOrderCode = searchParams.get('order');
 
@@ -53,6 +56,7 @@ export function AdminOrdersPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [resettingAll, setResettingAll] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
 
@@ -180,6 +184,33 @@ export function AdminOrdersPage() {
     }
   };
 
+  const handleResetAllOrders = async () => {
+    const typed = window.prompt(
+      'WARNING: This will permanently delete ALL orders, order items, payments, and reset the order sequence to 0.\n\nType RESET ALL ORDERS to confirm:'
+    );
+    if (typed !== 'RESET ALL ORDERS') return;
+
+    setActionError('');
+    setActionNotice('');
+    setResettingAll(true);
+    try {
+      const data = await apiRequest('/api/admin/orders/reset-all', {
+        method: 'POST',
+        body: { confirm: true, confirmText: 'RESET ALL ORDERS' },
+      });
+      setSelectedOrder(null);
+      setSearchParams({}, { replace: true });
+      await loadOrders();
+      setActionNotice(
+        `All orders reset (${data.deletedOrdersCount || 0} orders cleared). Next order starts at 001.`
+      );
+    } catch (err) {
+      setActionError(err.message || 'Failed to reset all orders');
+    } finally {
+      setResettingAll(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -196,6 +227,18 @@ export function AdminOrdersPage() {
               <FileDown className="h-4 w-4" aria-hidden="true" />
               {downloadingPdf ? 'Generating PDF...' : 'DOWNLOAD ORDERS PDF'}
             </Button>
+            {admin?.isOwner && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResetAllOrders}
+                disabled={resettingAll}
+                className="!border-[#D71920]/40 !text-[#D71920] hover:!bg-[#FDE8E9]"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                {resettingAll ? 'Resetting...' : 'Reset All Orders'}
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={loadOrders}>
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Refresh
