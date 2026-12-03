@@ -26,10 +26,18 @@ export function createApp({ supabaseAdmin: injectedSupabase, jwtSecret: injected
 
   const app = express();
 
+  app.set('trust proxy', 1);
   app.use(helmet());
   app.use(
     cors({
-      origin: env.frontendOrigin,
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (origin === env.frontendOrigin) return callback(null, true);
+        if (process.env.VERCEL === '1' && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('Not allowed by CORS'));
+      },
       credentials: true,
     })
   );
