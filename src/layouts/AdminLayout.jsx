@@ -87,7 +87,7 @@ export function AdminLayout() {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-[#171717] text-[#F7F0E5] shrink-0">
         <div className="p-4 border-b border-white/10 flex items-center gap-3">
-          <BrandLogo variant="compact" className="h-10 w-auto rounded-lg" />
+          <BrandLogo variant="compact" className="h-10 w-10" />
           <div>
             <p className="font-display text-base font-extrabold text-white">
               SRN ADMIN

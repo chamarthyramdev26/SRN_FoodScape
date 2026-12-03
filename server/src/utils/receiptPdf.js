@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 import { formatIstDateTime } from './istTime.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.resolve(__dirname, '../assets/srn-logo-full.jpg');
+const LOGO_PATH = path.resolve(__dirname, '../assets/srn-logo-circle.png');
 
 function drawTableHeader(doc, y) {
   doc.fillColor('#171717').font('Helvetica-Bold').fontSize(10);
@@ -43,9 +43,9 @@ export function generateOrderReceiptBuffer(order, items = []) {
 
     let textX = 48;
     if (fs.existsSync(LOGO_PATH)) {
-      // Preserve aspect ratio without stretching/distorting
-      doc.image(LOGO_PATH, 48, 18, { fit: [108, 72] });
-      textX = 168;
+      // Preserve circular aspect ratio without stretching/distorting
+      doc.image(LOGO_PATH, 48, 16, { fit: [76, 76] });
+      textX = 136;
     }
 
     doc

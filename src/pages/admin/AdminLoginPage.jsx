@@ -37,8 +37,8 @@ export function AdminLoginPage() {
     <div className="min-h-screen bg-[#171717] flex items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="mx-auto w-44">
-            <BrandLogo variant="full" className="rounded-xl shadow-lg" />
+          <div className="mx-auto w-32 h-32">
+            <BrandLogo variant="full" className="h-full w-full shadow-lg" />
           </div>
           <h1 className="font-display text-2xl font-black text-white">
             SRN FOODSCAPE ADMIN

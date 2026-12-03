@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 import { formatIstDateTime, formatIstTimeOnly } from './istTime.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const LOGO_PATH = path.resolve(__dirname, '../assets/srn-logo-full.jpg');
+const LOGO_PATH = path.resolve(__dirname, '../assets/srn-logo-circle.png');
 
 function formatPdfMoney(value) {
   return `Rs. ${Number(value || 0).toFixed(2)}`;
@@ -45,8 +45,8 @@ export function generateDailyOrdersPdfBuffer({
 
     let textX = 36;
     if (fs.existsSync(LOGO_PATH)) {
-      doc.image(LOGO_PATH, 36, 16, { fit: [96, 64] });
-      textX = 144;
+      doc.image(LOGO_PATH, 36, 15, { fit: [66, 66] });
+      textX = 114;
     }
 
     doc

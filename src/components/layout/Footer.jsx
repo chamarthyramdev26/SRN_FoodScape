@@ -14,7 +14,7 @@ export function Footer() {
           {/* Brand */}
           <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-3">
-              <BrandLogo variant="compact" className="h-11 w-auto rounded-lg" />
+              <BrandLogo variant="compact" className="h-11 w-11 shadow-sm" />
               <div>
                 <p className="font-display text-lg font-black tracking-tight text-white">
                   {BRAND_INFO.name}

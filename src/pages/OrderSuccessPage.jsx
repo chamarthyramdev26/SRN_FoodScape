@@ -102,7 +102,7 @@ export function OrderSuccessPage() {
       <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6 space-y-6">
         <Card padding="p-6 sm:p-10" className="text-center space-y-6">
           <div className="flex justify-center">
-            <BrandLogo variant="compact" className="h-12 w-auto rounded-xl shadow-sm" />
+            <BrandLogo variant="compact" className="h-14 w-14 shadow-sm" />
           </div>
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
             <CheckCircle2 className="h-8 w-8" aria-hidden="true" />

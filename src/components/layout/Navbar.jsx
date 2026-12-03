@@ -59,7 +59,7 @@ export function Navbar() {
         >
           <BrandLogo
             variant="compact"
-            className="h-9 sm:h-10 w-auto rounded-lg shadow-sm group-hover:scale-105 transition-transform"
+            className="h-10 w-10 sm:h-11 sm:w-11 shadow-sm group-hover:scale-105 transition-transform"
           />
           <div className="leading-none">
             <span className="block font-display text-base sm:text-lg font-black tracking-tight text-[#171717]">

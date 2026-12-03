@@ -30,7 +30,7 @@ export function WelcomePage() {
 
       <header className="relative z-10 mx-auto w-full max-w-6xl px-6 pt-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <BrandLogo variant="compact" className="h-10 w-auto rounded-lg" />
+          <BrandLogo variant="compact" className="h-11 w-11 shadow-sm" />
           <span className="font-display text-lg font-extrabold tracking-tight text-white">
             {BRAND_INFO.name}
           </span>

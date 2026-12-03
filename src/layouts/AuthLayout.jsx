@@ -23,7 +23,7 @@ export function AuthLayout() {
       <main className="mx-auto w-full max-w-md my-8">
         <div className="mb-6 text-center">
           <Link to="/" className="inline-flex flex-col items-center gap-2">
-            <BrandLogo variant="compact" className="h-14 w-auto rounded-xl shadow-md" />
+            <BrandLogo variant="compact" className="h-14 w-14 shadow-md" />
             <span className="font-display text-2xl font-black tracking-tight text-[#171717]">
               {BRAND_INFO.name}
             </span>
