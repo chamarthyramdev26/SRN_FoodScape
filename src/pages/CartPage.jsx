@@ -43,9 +43,9 @@ export function CartPage() {
           <p className="mt-2 max-w-md text-sm text-[#5C554E]">
             Add freshly made snacks, chilled coolers, or quick nibbles from the menu to get started.
           </p>
-          <Button as={Link} to="/menu" className="mt-6">
-            Explore Menu
-          </Button>
+          <Link to="/menu" className="mt-6 inline-block">
+            <Button>Explore Menu</Button>
+          </Link>
         </Card>
       ) : (
         <div className="grid gap-8 lg:grid-cols-12">

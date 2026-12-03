@@ -14,11 +14,12 @@
 }
 
 @layer base {
-  html {
+  html, body {
     font-family: var(--font-body);
     background-color: var(--color-warm-ivory);
     color: var(--color-deep-black);
     scroll-behavior: smooth;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, h5, h6, .font-display {

@@ -116,56 +116,6 @@ export function AdminDashboardPage() {
         })}
       </div>
 
-      {/* Live 10–15 Min Preparation Performance KPIs */}
-      <Card padding="p-6" className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-extrabold text-[#171717]">
-            Kitchen Preparation Performance (10–15 Min Target)
-          </h2>
-          <Badge tone="gold">Live Server Timers</Badge>
-        </div>
-        <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
-          <div>
-            <p className="text-xs text-[#5C554E]">Currently Preparing</p>
-            <p className="font-display text-xl font-black">{kpis.currentlyPreparing ?? 0}</p>
-          </div>
-          <div>
-            <p className="text-xs text-[#5C554E]">Within Target (≤15m)</p>
-            <p className="font-display text-xl font-black text-emerald-700">
-              {kpis.withinTargetCount ?? 0}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-[#5C554E]">Approaching 15m (10–15m)</p>
-            <p className="font-display text-xl font-black text-[#C9962B]">
-              {kpis.approaching15MinCount ?? 0}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-[#5C554E]">Exceeding 15m</p>
-            <p className="font-display text-xl font-black text-[#D71920]">
-              {kpis.exceeding15MinCount ?? 0}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-[#5C554E]">Avg Prep Time</p>
-            <p className="font-display text-xl font-black">
-              {kpis.avgPrepMinutes !== null && kpis.avgPrepMinutes !== undefined
-                ? `${kpis.avgPrepMinutes}m`
-                : '—'}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-[#5C554E]">Fastest / Slowest</p>
-            <p className="font-display text-sm font-black mt-1">
-              {kpis.fastestPrepMinutes !== null && kpis.fastestPrepMinutes !== undefined
-                ? `${kpis.fastestPrepMinutes}m / ${kpis.slowestPrepMinutes}m`
-                : '—'}
-            </p>
-          </div>
-        </div>
-      </Card>
-
       {/* Sales Chart & Best Selling Products */}
       <div className="grid gap-6 lg:grid-cols-12">
         <Card padding="p-6" className="lg:col-span-7 space-y-4">

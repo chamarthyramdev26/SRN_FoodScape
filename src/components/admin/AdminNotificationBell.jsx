@@ -26,14 +26,34 @@ function playChime() {
   }
 }
 
-function showBrowserNotification(notif, onClickNavigate) {
+async function showBrowserNotification(notif, onClickNavigate) {
   try {
     if (localStorage.getItem('srn_admin_browser_notif') !== 'true') return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       return;
     }
-    const n = new Notification(notif.title || `New Order ${notif.order_code}`, {
-      body: `${notif.customer_name} • ${formatCurrency(notif.total_amount)}`,
+
+    const title = notif.title || `New Order ${notif.order_code}`;
+    const body = `${notif.customer_name} • ${formatCurrency(notif.total_amount)}`;
+    const targetUrl = `/admin/orders?order=${encodeURIComponent(notif.order_code)}`;
+
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration('/sw.js').catch(() => null);
+      if (reg?.showNotification) {
+        await reg.showNotification(title, {
+          body,
+          icon: '/favicon.png',
+          badge: '/favicon.png',
+          tag: notif.order_code,
+          data: { url: targetUrl },
+        });
+        return;
+      }
+    }
+
+    const n = new Notification(title, {
+      body,
+      icon: '/favicon.png',
       tag: notif.order_code,
     });
     n.onclick = () => {
@@ -62,6 +82,9 @@ export function AdminNotificationBell() {
   }, []);
 
   useEffect(() => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
     loadNotifications();
 
     const streamUrl = `${getApiBaseUrl()}/api/admin/notifications/stream`;

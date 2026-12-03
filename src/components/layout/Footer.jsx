@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Clock, Mail, MapPin } from 'lucide-react';
+import { Clock, MapPin } from 'lucide-react';
 import { useStoreStatus } from '../../hooks/useStoreStatus';
 import { BRAND_INFO } from '../../services/mockData';
 import { BrandLogo } from '../common/BrandLogo';
@@ -87,10 +87,6 @@ export function Footer() {
                   isDemoContact={contact.isDemoContact}
                   dark
                 />
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Mail className="h-4 w-4 text-[#E9B84C] shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{BRAND_INFO.supportEmail}</span>
               </li>
             </ul>
           </div>
