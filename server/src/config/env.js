@@ -16,7 +16,9 @@ export function getEnv() {
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
     jwtSecret: process.env.JWT_SECRET || '',
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-    cookieSecure: process.env.COOKIE_SECURE === 'true',
+    cookieSecure:
+      process.env.COOKIE_SECURE === 'true' ||
+      (process.env.RENDER === 'true' && process.env.COOKIE_SECURE !== 'false'),
   };
 }
 

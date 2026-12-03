@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -19,6 +22,10 @@ import { createMenuRouter } from './routes/menu.js';
 import { createOrdersRouter } from './routes/orders.js';
 import { createStorefrontRouter } from './routes/storefront.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST_DIR = path.resolve(__dirname, '../../dist');
+const DIST_INDEX = path.join(DIST_DIR, 'index.html');
+
 export function createApp({ supabaseAdmin: injectedSupabase, jwtSecret: injectedSecret } = {}) {
   const env = getEnv();
   const supabaseAdmin = injectedSupabase || getSupabaseAdmin();
@@ -27,13 +34,26 @@ export function createApp({ supabaseAdmin: injectedSupabase, jwtSecret: injected
   const app = express();
 
   app.set('trust proxy', 1);
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+          'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+          'connect-src': ["'self'", 'https:'],
+        },
+      },
+    })
+  );
   app.use(
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
         if (origin === env.frontendOrigin) return callback(null, true);
-        if (process.env.VERCEL === '1' && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) {
+        if (
+          (process.env.RENDER === 'true' || process.env.NODE_ENV === 'production') &&
+          /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(origin)
+        ) {
           return callback(null, true);
         }
         return callback(new Error('Not allowed by CORS'));
@@ -65,6 +85,20 @@ export function createApp({ supabaseAdmin: injectedSupabase, jwtSecret: injected
   app.use('/api/admin/payments', createAdminPaymentsRouter({ supabaseAdmin, jwtSecret }));
   app.use('/api/admin', createAdminCatalogRouter({ supabaseAdmin, jwtSecret }));
   app.use('/api/admin', createAdminOperationsRouter({ supabaseAdmin, jwtSecret }));
+
+  // Ensure unknown /api/* routes return JSON 404 rather than SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
+  // Serve Vite production build when dist/ exists (single-service Render hosting)
+  if (fs.existsSync(DIST_INDEX)) {
+    app.use(express.static(DIST_DIR, { index: false }));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api')) return next();
+      return res.sendFile(DIST_INDEX);
+    });
+  }
 
   app.use((err, _req, res, _next) => {
     const status = err.status || 500;
