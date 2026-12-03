@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: srn-foodscape
+    runtime: node
+    plan: free
+    buildCommand: NODE_ENV=development npm install && NODE_ENV=production npm --prefix server install --omit=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
