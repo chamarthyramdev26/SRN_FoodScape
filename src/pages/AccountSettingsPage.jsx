@@ -14,9 +14,6 @@ export function AccountSettingsPage() {
   const [name, setName] = useState(customer?.name || '');
   const [mobile, setMobile] = useState(customer?.mobile || '');
   const [email, setEmail] = useState(customer?.email || '');
-  const [preferredPayment, setPreferredPayment] = useState(
-    customer?.preferredPayment || 'UPI'
-  );
   const [profileMessage, setProfileMessage] = useState('');
   const [profileError, setProfileError] = useState('');
 
@@ -31,7 +28,6 @@ export function AccountSettingsPage() {
       setName(customer.name || '');
       setMobile(customer.mobile || '');
       setEmail(customer.email || '');
-      setPreferredPayment(customer.preferredPayment || 'UPI');
     }
   }, [customer]);
 
@@ -62,7 +58,6 @@ export function AccountSettingsPage() {
         name: name.trim(),
         ...(mobile ? { mobile } : {}),
         ...(email ? { email: email.trim() } : {}),
-        preferredPayment,
       });
       setProfileMessage('Profile updated successfully.');
     } catch (err) {
@@ -137,30 +132,14 @@ export function AccountSettingsPage() {
               onChange={(e) => setEmail(e.target.value)}
               leftIcon={Mail}
             />
-            <div className="space-y-1.5">
-              <label
-                htmlFor="default-payment"
-                className="block text-sm font-semibold text-[#171717]"
-              >
-                Default Payment on Collection
-              </label>
-              <select
-                id="default-payment"
-                value={preferredPayment}
-                onChange={(e) => setPreferredPayment(e.target.value)}
-                className="w-full rounded-xl border border-[#171717]/15 bg-white px-4 py-3 text-sm text-[#171717]"
-              >
-                <option value="UPI">UPI (Pay on Collection)</option>
-                <option value="Cash">Cash (Pay on Collection)</option>
-              </select>
-            </div>
           </div>
 
           <div className="rounded-xl bg-[#F7F0E5] p-3.5 text-xs text-[#5C554E] flex items-center gap-2">
             <MapPin className="h-4 w-4 text-[#D71920] shrink-0" aria-hidden="true" />
             <span>
               Fixed Pickup Point:{' '}
-              <strong className="text-[#171717]">{BRAND_INFO.pickupLocation}</strong>
+              <strong className="text-[#171717]">{BRAND_INFO.pickupLocation}</strong> •{' '}
+              Payment as you wish on delivery (UPI or Cash).
             </span>
           </div>
 

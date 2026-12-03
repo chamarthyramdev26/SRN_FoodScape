@@ -223,7 +223,7 @@ export function CheckoutPage() {
                   Pay on Delivery
                 </p>
                 <p className="text-xs text-[#5C554E] mt-0.5">
-                  No online or advance payment is collected here.
+                  Pay as you wish on delivery (UPI or Cash). No online or advance payment is collected here.
                 </p>
               </div>
             </div>

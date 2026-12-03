@@ -111,7 +111,7 @@ export function DashboardPage() {
             {BRAND_INFO.pickupLocation}
           </p>
           <p className="text-xs text-[#5C554E]">
-            Preferred Payment: {customer?.preferredPayment || 'UPI'} on pickup
+            Payment: As you wish on delivery (UPI or Cash)
           </p>
         </Card>
 
