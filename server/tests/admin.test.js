@@ -5,6 +5,7 @@ import argon2 from 'argon2';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { evaluateBusinessStatus } from '../src/utils/businessHours.js';
+import { getIstDateKey, getOrderBusinessDate } from '../src/utils/istTime.js';
 import { calculateOrderPrepEstimateMinutes } from '../src/utils/prepEstimate.js';
 import { computePrepTiming, sanitizeOrderForCustomer } from '../src/utils/prepTiming.js';
 import { signSessionToken } from '../src/utils/session.js';
@@ -621,4 +622,134 @@ test('Category photo upload, replacement, removal & customer menu display', asyn
   const menuRes2 = await request(app).get('/api/menu');
   const catInMenu2 = menuRes2.body.categories.find((c) => c.id === catId);
   assert.equal(catInMenu2.imageUrl, null);
+});
+
+test('Date-wise Orders grouping (midnight IST boundary), daily summary, and Daily Orders PDF', async () => {
+  const mockSupabase = await createAdminMockSupabase();
+
+  // 1. Midnight IST boundary checks:
+  // 2026-12-01 23:59:59 IST == 2026-12-01T18:29:59Z
+  assert.equal(getIstDateKey('2026-12-01T18:29:59.000Z'), '2026-12-01');
+  // 2026-12-02 00:00:01 IST == 2026-12-01T18:30:01Z
+  assert.equal(getIstDateKey('2026-12-01T18:30:01.000Z'), '2026-12-02');
+  // Legacy order without ist_order_date falls back to created_at in Asia/Kolkata
+  assert.equal(
+    getOrderBusinessDate({ created_at: '2026-12-01T18:30:01.000Z' }),
+    '2026-12-02'
+  );
+
+  // Seed multi-day orders (Dec 1 & Dec 2)
+  mockSupabase.db.orders = [
+    {
+      id: '11111111-1111-4111-8111-000000000001',
+      order_code: 'SRN-20261201-0001',
+      customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      customer_name: 'Aarav',
+      customer_mobile: '9876543210',
+      pickup_location: 'VIT-AP Main Gate',
+      payment_preference: 'UPI',
+      payment_status: 'PAID',
+      order_status: 'COMPLETED',
+      subtotal: 120,
+      total_amount: 120,
+      ist_order_date: '2026-12-01',
+      created_at: '2026-12-01T18:29:59.000Z',
+    },
+    {
+      id: '11111111-1111-4111-8111-000000000002',
+      order_code: 'SRN-20261202-0001',
+      customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      customer_name: 'Bhavya',
+      customer_mobile: '9876543211',
+      pickup_location: 'VIT-AP Main Gate',
+      payment_preference: 'Cash',
+      payment_status: 'PENDING',
+      order_status: 'PENDING',
+      subtotal: 80,
+      total_amount: 80,
+      ist_order_date: null, // legacy fallback
+      created_at: '2026-12-01T18:30:01.000Z',
+    },
+    {
+      id: '11111111-1111-4111-8111-000000000003',
+      order_code: 'SRN-20261202-0002',
+      customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      customer_name: 'Charan',
+      customer_mobile: '9876543212',
+      pickup_location: 'VIT-AP Main Gate',
+      payment_preference: 'UPI',
+      payment_status: 'PAID',
+      order_status: 'COMPLETED',
+      subtotal: 150,
+      total_amount: 150,
+      ist_order_date: '2026-12-02',
+      created_at: '2026-12-02T09:15:00.000Z',
+    },
+  ];
+  mockSupabase.db.order_items = [
+    {
+      id: 'oi-1',
+      order_id: '11111111-1111-4111-8111-000000000001',
+      product_name_snapshot: 'Sugarcane Juice',
+      quantity: 2,
+      line_total: 120,
+    },
+    {
+      id: 'oi-2',
+      order_id: '11111111-1111-4111-8111-000000000002',
+      product_name_snapshot: 'Egg Masala',
+      quantity: 1,
+      line_total: 80,
+    },
+    {
+      id: 'oi-3',
+      order_id: '11111111-1111-4111-8111-000000000003',
+      product_name_snapshot: 'Salt Soda',
+      quantity: 3,
+      line_total: 150,
+    },
+  ];
+
+  const app = createApp({ supabaseAdmin: mockSupabase, jwtSecret: TEST_JWT_SECRET });
+  const ownerAgent = request.agent(app);
+  await ownerAgent.post('/api/admin/auth/login').send({
+    email: 'owner@srnfoodscape.in',
+    password: 'OwnerStrongPass123!',
+  });
+
+  // 2. Date-scoped query for 2026-12-02 returns only Dec 2 orders & accurate daily summary
+  const dec2Res = await ownerAgent.get('/api/admin/orders?date=2026-12-02');
+  assert.equal(dec2Res.status, 200);
+  assert.equal(dec2Res.body.orders.length, 2);
+  assert.equal(dec2Res.body.summary.totalOrders, 2);
+  assert.equal(dec2Res.body.summary.completedOrders, 1);
+  assert.equal(dec2Res.body.summary.pendingOrders, 1);
+  assert.equal(dec2Res.body.summary.cancelledOrders, 0);
+  assert.equal(dec2Res.body.summary.totalOrderValue, 230);
+  assert.equal(dec2Res.body.summary.paidAmount, 150);
+  assert.equal(dec2Res.body.summary.pendingPaymentAmount, 80);
+
+  // 3. Date-scoped query for 2026-12-01 returns only Dec 1 order
+  const dec1Res = await ownerAgent.get('/api/admin/orders?date=2026-12-01');
+  assert.equal(dec1Res.status, 200);
+  assert.equal(dec1Res.body.orders.length, 1);
+  assert.equal(dec1Res.body.orders[0].order_code, 'SRN-20261201-0001');
+
+  // 4. Daily PDF returns 404 when no orders exist for a date
+  const emptyPdf = await ownerAgent.get('/api/admin/orders/daily-pdf?date=2026-11-30');
+  assert.equal(emptyPdf.status, 404);
+
+  // 5. Daily PDF returns valid PDF for 2026-12-02 without modifying orders
+  const dec2Pdf = await ownerAgent
+    .get('/api/admin/orders/daily-pdf?date=2026-12-02')
+    .buffer(true)
+    .parse((res, cb) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+  assert.equal(dec2Pdf.status, 200);
+  assert.equal(dec2Pdf.headers['content-type'], 'application/pdf');
+  assert.ok(dec2Pdf.body.toString('ascii', 0, 5) === '%PDF-');
+  assert.equal(mockSupabase.db.orders.length, 3);
 });

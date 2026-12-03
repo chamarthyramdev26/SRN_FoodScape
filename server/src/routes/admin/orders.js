@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { recordAuditLog, requireAdminAuth } from '../../middleware/adminAuth.js';
-import { formatIstDateTime } from '../../utils/istTime.js';
+import { generateDailyOrdersPdfBuffer } from '../../utils/dailyOrdersPdf.js';
+import {
+  formatIstDateLabel,
+  formatIstDateTime,
+  getIstDateKey,
+  getOrderBusinessDate,
+} from '../../utils/istTime.js';
 import { computePrepTiming } from '../../utils/prepTiming.js';
 import { generateOrderReceiptBuffer } from '../../utils/receiptPdf.js';
 
@@ -30,9 +36,41 @@ const estimateUpdateSchema = z
 function formatAdminOrder(order) {
   return {
     ...order,
+    businessDate: getOrderBusinessDate(order),
     istFormattedTime: formatIstDateTime(order.created_at),
     allowedNextStatuses: ALLOWED_STATUS_TRANSITIONS[order.order_status] || [],
     prepTiming: computePrepTiming(order),
+  };
+}
+
+function computeDailySummary(orders = []) {
+  let completedOrders = 0;
+  let cancelledOrders = 0;
+  let pendingOrders = 0;
+  let totalOrderValue = 0;
+  let paidAmount = 0;
+  let pendingPaymentAmount = 0;
+
+  for (const o of orders) {
+    const amount = Number(o.total_amount || 0);
+    totalOrderValue += amount;
+
+    if (o.order_status === 'COMPLETED') completedOrders += 1;
+    else if (o.order_status === 'CANCELLED') cancelledOrders += 1;
+    else pendingOrders += 1;
+
+    if (o.payment_status === 'PAID') paidAmount += amount;
+    else pendingPaymentAmount += amount;
+  }
+
+  return {
+    totalOrders: orders.length,
+    completedOrders,
+    cancelledOrders,
+    pendingOrders,
+    totalOrderValue: Number(totalOrderValue.toFixed(2)),
+    paidAmount: Number(paidAmount.toFixed(2)),
+    pendingPaymentAmount: Number(pendingPaymentAmount.toFixed(2)),
   };
 }
 
@@ -42,28 +80,55 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
 
   router.get('/', auth, async (req, res) => {
     try {
-      const { status, paymentStatus, paymentMethod, search } = req.query;
+      const { date, status, paymentStatus, paymentMethod, search, sort } = req.query;
 
-      let query = supabaseAdmin
+      const { data: allOrders, error } = await supabaseAdmin
         .from('orders')
         .select('*, order_items(*)')
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(1000);
 
-      if (status && status !== 'ALL') query = query.eq('order_status', status);
-      if (paymentStatus && paymentStatus !== 'ALL') {
-        query = query.eq('payment_status', paymentStatus);
-      }
-      if (paymentMethod && paymentMethod !== 'ALL') {
-        query = query.eq('payment_preference', paymentMethod);
-      }
-
-      const { data: orders, error } = await query;
       if (error) return res.status(500).json({ error: 'Failed to load orders' });
 
+      const todayIst = getIstDateKey();
+      const dateCounts = new Map();
+      dateCounts.set(todayIst, 0);
+
+      for (const o of allOrders || []) {
+        const dKey = getOrderBusinessDate(o);
+        dateCounts.set(dKey, (dateCounts.get(dKey) || 0) + 1);
+      }
+
+      const availableDates = Array.from(dateCounts.entries())
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .map(([dateKey, orderCount]) => ({
+          ...formatIstDateLabel(dateKey),
+          orderCount,
+          isToday: dateKey === todayIst,
+        }));
+
+      const selectedDate =
+        date && date !== 'ALL' && /^\d{4}-\d{2}-\d{2}$/.test(String(date))
+          ? String(date)
+          : null;
+
+      // Orders belonging to the selected date (used for accurate daily summary)
+      const dateScopedOrders = selectedDate
+        ? (allOrders || []).filter((o) => getOrderBusinessDate(o) === selectedDate)
+        : allOrders || [];
+
+      const summary = computeDailySummary(dateScopedOrders);
+
       const q = String(search || '').trim().toLowerCase();
-      const formatted = (orders || [])
+      const formatted = dateScopedOrders
         .filter((o) => {
+          if (status && status !== 'ALL' && o.order_status !== status) return false;
+          if (paymentStatus && paymentStatus !== 'ALL' && o.payment_status !== paymentStatus) {
+            return false;
+          }
+          if (paymentMethod && paymentMethod !== 'ALL' && o.payment_preference !== paymentMethod) {
+            return false;
+          }
           if (!q) return true;
           return (
             o.order_code.toLowerCase().includes(q) ||
@@ -73,17 +138,77 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
         })
         .map(formatAdminOrder);
 
-      // Show PENDING orders prominently first, then newest orders
       formatted.sort((a, b) => {
-        const aPending = a.order_status === 'PENDING' ? 1 : 0;
-        const bPending = b.order_status === 'PENDING' ? 1 : 0;
+        if (sort === 'oldest') {
+          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        }
+        if (sort === 'highest') {
+          return Number(b.total_amount || 0) - Number(a.total_amount || 0);
+        }
+        if (sort === 'lowest') {
+          return Number(a.total_amount || 0) - Number(b.total_amount || 0);
+        }
+        const aPending = a.order_status === 'PENDING' || a.order_status === 'RECEIVED' ? 1 : 0;
+        const bPending = b.order_status === 'PENDING' || b.order_status === 'RECEIVED' ? 1 : 0;
         if (aPending !== bPending) return bPending - aPending;
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
 
-      return res.json({ orders: formatted });
+      return res.json({
+        orders: formatted,
+        selectedDate: selectedDate || todayIst,
+        todayDate: todayIst,
+        availableDates,
+        summary,
+      });
     } catch (err) {
       return res.status(500).json({ error: err.message || 'Orders fetch failed' });
+    }
+  });
+
+  router.get('/daily-pdf', auth, async (req, res) => {
+    try {
+      const todayIst = getIstDateKey();
+      const requestedDate = String(req.query.date || todayIst).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
+        return res.status(400).json({ error: 'Valid YYYY-MM-DD date is required' });
+      }
+
+      const { data: allOrders, error } = await supabaseAdmin
+        .from('orders')
+        .select('*, order_items(*)')
+        .order('created_at', { ascending: true })
+        .limit(1000);
+
+      if (error) return res.status(500).json({ error: 'Failed to load orders for PDF' });
+
+      const ordersForDate = (allOrders || [])
+        .filter((o) => getOrderBusinessDate(o) === requestedDate)
+        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+      if (ordersForDate.length === 0) {
+        return res.status(404).json({
+          error: `No orders found for ${formatIstDateLabel(requestedDate).fullDateLabel}.`,
+        });
+      }
+
+      const summary = computeDailySummary(ordersForDate);
+      const { fullDateLabel } = formatIstDateLabel(requestedDate);
+      const pdfBuffer = await generateDailyOrdersPdfBuffer({
+        dateKey: requestedDate,
+        dateLabel: fullDateLabel,
+        orders: ordersForDate,
+        summary,
+      });
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="SRN-Orders-${requestedDate}.pdf"`
+      );
+      return res.send(pdfBuffer);
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'Failed to generate daily orders PDF' });
     }
   });
 
