@@ -42,7 +42,7 @@ export function createMenuRouter({ supabaseAdmin }) {
         await Promise.all([
           supabaseAdmin
             .from('categories')
-            .select('id, name, slug, description, sort_order')
+            .select('*')
             .eq('is_active', true)
             .order('sort_order', { ascending: true }),
           supabaseAdmin
@@ -57,6 +57,26 @@ export function createMenuRouter({ supabaseAdmin }) {
         return res.status(500).json({ error: 'Failed to load menu from Supabase' });
       }
 
+      let storageMap = {};
+      if ((categories || []).some((c) => c.image_path === undefined)) {
+        try {
+          const { data: files } = await supabaseAdmin.storage
+            .from('product-images')
+            .list('categories', { limit: 200 });
+          for (const f of files || []) {
+            const match = f.name?.match(/^([0-9a-f-]{36})-/i);
+            if (match) {
+              const path = `categories/${f.name}`;
+              if (!storageMap[match[1]] || path > storageMap[match[1]]) {
+                storageMap[match[1]] = path;
+              }
+            }
+          }
+        } catch {
+          storageMap = {};
+        }
+      }
+
       const categorySlugMap = {};
       for (const cat of categories || []) {
         categorySlugMap[cat.id] = cat.slug;
@@ -69,7 +89,20 @@ export function createMenuRouter({ supabaseAdmin }) {
           slug: 'all',
           description: 'Everything fresh from our kitchen',
         },
-        ...(categories || []),
+        ...(categories || []).map((c) => {
+          const imagePath = c.image_path !== undefined ? c.image_path : storageMap[c.id] || null;
+          const imageUrl = imagePath
+            ? supabaseAdmin.storage.from('product-images').getPublicUrl(imagePath)?.data?.publicUrl || null
+            : null;
+          return {
+            id: c.id,
+            name: c.name,
+            slug: c.slug,
+            description: c.description,
+            sort_order: c.sort_order,
+            imageUrl,
+          };
+        }),
       ];
 
       const formattedProducts = (products || []).map((p) =>

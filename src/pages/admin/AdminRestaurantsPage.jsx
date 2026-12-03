@@ -107,7 +107,7 @@ export function AdminRestaurantsPage() {
       <Card padding="p-6">
         <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-3 items-end">
           <Input
-            label="Restaurant Name (Owner Only)"
+            label="Restaurant Name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required

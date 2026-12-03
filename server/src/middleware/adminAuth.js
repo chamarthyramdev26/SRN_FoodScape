@@ -26,7 +26,7 @@ export function requireAdminAuth(supabaseAdmin, jwtSecretOverride) {
 
       const { data: admin, error } = await supabaseAdmin
         .from('admin_users')
-        .select('id, email, full_name, role, is_active')
+        .select('id, email, full_name, role, is_active, created_at')
         .eq('id', decoded.adminId)
         .eq('is_active', true)
         .maybeSingle();
@@ -35,11 +35,16 @@ export function requireAdminAuth(supabaseAdmin, jwtSecretOverride) {
         return res.status(403).json({ error: 'Admin account is inactive or unauthorized' });
       }
 
+      const isOwner = admin.role === 'owner';
+      const normalizedRole = isOwner ? 'owner' : 'admin';
+
       req.admin = {
         id: admin.id,
         email: admin.email,
         fullName: admin.full_name,
-        role: admin.role,
+        role: normalizedRole,
+        accountType: isOwner ? 'OWNER' : 'ADMIN',
+        isOwner,
       };
       return next();
     } catch {
@@ -48,15 +53,13 @@ export function requireAdminAuth(supabaseAdmin, jwtSecretOverride) {
   };
 }
 
-export function requireAdminRole(...allowedRoles) {
-  return (req, res, next) => {
-    if (!req.admin || !allowedRoles.includes(req.admin.role)) {
-      return res.status(403).json({
-        error: `Forbidden: requires role ${allowedRoles.join(' or ')}`,
-      });
-    }
-    return next();
-  };
+export function requireOwner(req, res, next) {
+  if (!req.admin?.isOwner) {
+    return res.status(403).json({
+      error: 'Forbidden: only the Owner can manage admin accounts and ownership',
+    });
+  }
+  return next();
 }
 
 export async function recordAuditLog(

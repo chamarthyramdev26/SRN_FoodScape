@@ -51,7 +51,7 @@ export function AdminLoginPage() {
         <Card padding="p-6 sm:p-8" className="space-y-5">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#5C554E]">
             <ShieldCheck className="h-4 w-4 text-[#D71920]" aria-hidden="true" />
-            <span>Authorized restaurant staff only. No public registration.</span>
+            <span>Authorized SRN FOODSCAPE admins only. No public registration.</span>
           </div>
 
           {error && (

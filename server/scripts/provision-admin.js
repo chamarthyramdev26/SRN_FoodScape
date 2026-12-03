@@ -25,8 +25,8 @@ async function main() {
     console.error('Usage: node server/scripts/provision-admin.js --email=admin@domain.com --name="Admin Name" --role=owner --password="StrongPassword123!"');
     process.exit(1);
   }
-  if (!['owner', 'manager', 'staff'].includes(role)) {
-    console.error('Role must be one of: owner, manager, staff');
+  if (!['owner', 'admin'].includes(role)) {
+    console.error('Role must be one of: owner, admin');
     process.exit(1);
   }
   if (password.length < 10) {

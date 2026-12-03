@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, KeyRound, Phone, Shield } from 'lucide-react';
+import { Bell, KeyRound, Pencil, Phone, Shield, Trash2, UserPlus } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
@@ -27,6 +27,16 @@ export function AdminSettingsPage() {
   const [notifPermStatus, setNotifPermStatus] = useState(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
+  const [showAddAdmin, setShowAddAdmin] = useState(false);
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminMobile, setNewAdminMobile] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const [editingMemberId, setEditingMemberId] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editMobile, setEditMobile] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -126,14 +136,94 @@ export function AdminSettingsPage() {
   };
 
   const toggleStaffActive = async (member) => {
+    setMessage('');
+    setError('');
     try {
       await apiRequest(`/api/admin/settings/staff/${member.id}`, {
         method: 'PATCH',
         body: { isActive: !member.is_active },
       });
+      setMessage(
+        `${member.full_name} (${member.email}) ${member.is_active ? 'deactivated' : 'activated'}.`
+      );
       await load();
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const handleCreateAdmin = async (e) => {
+    e.preventDefault();
+    setMessage('');
+    setError('');
+    setCreatingAdmin(true);
+    try {
+      await apiRequest('/api/admin/settings/staff', {
+        method: 'POST',
+        body: {
+          fullName: newAdminName,
+          email: newAdminEmail,
+          mobile: newAdminMobile.trim() || null,
+          password: newAdminPassword,
+        },
+      });
+      setNewAdminName('');
+      setNewAdminEmail('');
+      setNewAdminMobile('');
+      setNewAdminPassword('');
+      setShowAddAdmin(false);
+      setMessage('New Admin account created with its own login credentials.');
+      await load();
+    } catch (err) {
+      setError(err.message || 'Failed to create admin account');
+    } finally {
+      setCreatingAdmin(false);
+    }
+  };
+
+  const startEditAdmin = (member) => {
+    setEditingMemberId(member.id);
+    setEditName(member.full_name || '');
+    setEditEmail(member.email || '');
+    setEditMobile(member.mobile || '');
+  };
+
+  const handleSaveEditAdmin = async (e, memberId) => {
+    e.preventDefault();
+    setMessage('');
+    setError('');
+    try {
+      await apiRequest(`/api/admin/settings/staff/${memberId}`, {
+        method: 'PATCH',
+        body: {
+          fullName: editName,
+          email: editEmail,
+          mobile: editMobile.trim() || null,
+        },
+      });
+      setEditingMemberId(null);
+      setMessage('Admin account details updated.');
+      await load();
+    } catch (err) {
+      setError(err.message || 'Failed to update admin account');
+    }
+  };
+
+  const handleRemoveAdmin = async (member) => {
+    const ok = window.confirm(
+      `Remove admin account ${member.full_name} (${member.email})? They will no longer be able to sign in.`
+    );
+    if (!ok) return;
+    setMessage('');
+    setError('');
+    try {
+      await apiRequest(`/api/admin/settings/staff/${member.id}`, {
+        method: 'DELETE',
+      });
+      setMessage(`Removed admin account ${member.email}.`);
+      await load();
+    } catch (err) {
+      setError(err.message || 'Failed to remove admin account');
     }
   };
 
@@ -141,7 +231,7 @@ export function AdminSettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Admin Settings & Audit Log"
-        subtitle="Manage your admin password, staff roles, and review the security audit trail."
+        subtitle="Manage your admin password, admin team accounts, and review the security audit trail."
       />
 
       {error && (
@@ -186,7 +276,7 @@ export function AdminSettingsPage() {
             value={contactSecondary}
             onChange={(e) => setContactSecondary(e.target.value)}
           />
-          <Button type="submit" disabled={!['owner', 'manager'].includes(admin.role)}>
+          <Button type="submit">
             Save Changes
           </Button>
         </form>
@@ -243,7 +333,8 @@ export function AdminSettingsPage() {
             Security & Password
           </h2>
           <p className="text-xs text-[#5C554E]">
-            Signed in as <strong>{admin.email}</strong> ({admin.role})
+            Signed in as <strong>{admin.email}</strong> (
+            {admin.accountType || (admin.isOwner ? 'OWNER' : 'ADMIN')})
           </p>
           <form onSubmit={handlePasswordChange} className="space-y-3">
             <Input
@@ -264,33 +355,176 @@ export function AdminSettingsPage() {
           </form>
         </Card>
 
-        <Card padding="p-6" className="lg:col-span-7 space-y-4">
-          <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
-            <Shield className="h-5 w-5 text-[#D71920]" aria-hidden="true" />
-            Admin Users & Roles
-          </h2>
-          <div className="space-y-2.5">
+        <Card padding="p-6" className="lg:col-span-7 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
+              <Shield className="h-5 w-5 text-[#D71920]" aria-hidden="true" />
+              Admin Team
+            </h2>
+            {admin.isOwner ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={showAddAdmin ? 'outline' : 'primary'}
+                onClick={() => setShowAddAdmin((v) => !v)}
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                {showAddAdmin ? 'Cancel' : 'Add Admin'}
+              </Button>
+            ) : (
+              <Badge tone="gold">OWNER &amp; ADMIN ACCESS</Badge>
+            )}
+          </div>
+
+          {admin.isOwner && showAddAdmin && (
+            <form
+              onSubmit={handleCreateAdmin}
+              className="rounded-2xl border border-[#171717]/10 bg-[#FCF9F4] p-4 space-y-3"
+            >
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#171717]">
+                Create New Admin Account
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  label="Full Name"
+                  placeholder="Admin full name"
+                  value={newAdminName}
+                  onChange={(e) => setNewAdminName(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Email Address"
+                  type="email"
+                  placeholder="admin@srnfoodscape.in"
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Mobile Number (Optional)"
+                  type="tel"
+                  placeholder="10-digit mobile"
+                  value={newAdminMobile}
+                  onChange={(e) => setNewAdminMobile(e.target.value)}
+                />
+                <Input
+                  label="Password (min 10 chars)"
+                  type="password"
+                  placeholder="Unique password"
+                  value={newAdminPassword}
+                  onChange={(e) => setNewAdminPassword(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[11px] text-[#5C554E]">
+                  Each Admin receives separate login credentials and audit logs.
+                </p>
+                <Button type="submit" size="sm" disabled={creatingAdmin}>
+                  {creatingAdmin ? 'Creating...' : 'Create Admin'}
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {!admin.isOwner && (
+            <p className="text-xs text-[#5C554E]">
+              Every Admin has equal access to all operational modules. Only the Owner can add, edit, deactivate, or remove Admin accounts.
+            </p>
+          )}
+
+          <div className="space-y-3">
             {staff.map((m) => (
               <div
                 key={m.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[#171717]/10 p-3 text-sm"
+                className="rounded-xl border border-[#171717]/10 p-3.5 text-sm space-y-3"
               >
-                <div>
-                  <p className="font-bold">{m.full_name}</p>
-                  <p className="text-xs text-[#5C554E]">{m.email}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge tone="gold">{m.role}</Badge>
-                  {admin.role === 'owner' && m.id !== admin.id && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => toggleStaffActive(m)}
-                    >
-                      {m.is_active ? 'Disable' : 'Enable'}
-                    </Button>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-bold text-[#171717]">{m.full_name}</p>
+                      <Badge tone={m.isOwner ? 'gold' : 'ivory'}>
+                        {m.accountType || (m.isOwner ? 'OWNER' : 'ADMIN')}
+                      </Badge>
+                      {!m.is_active && <Badge tone="nonVeg">Inactive</Badge>}
+                    </div>
+                    <p className="text-xs text-[#5C554E]">
+                      {m.email}
+                      {m.mobile ? ` • ${m.mobile}` : ''}
+                    </p>
+                    <p className="text-[11px] text-[#5C554E]">
+                      Created: {m.istCreatedAt || 'N/A'} • Last Login:{' '}
+                      {m.istLastLoginAt || 'Never'}
+                    </p>
+                  </div>
+
+                  {admin.isOwner && !m.isOwner && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => startEditAdmin(m)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        Edit Admin
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => toggleStaffActive(m)}
+                      >
+                        {m.is_active ? 'Deactivate' : 'Activate'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleRemoveAdmin(m)}
+                        aria-label={`Remove ${m.email}`}
+                      >
+                        <Trash2 className="h-4 w-4 text-[#D71920]" aria-hidden="true" />
+                      </Button>
+                    </div>
                   )}
                 </div>
+
+                {admin.isOwner && editingMemberId === m.id && (
+                  <form
+                    onSubmit={(e) => handleSaveEditAdmin(e, m.id)}
+                    className="grid gap-2.5 sm:grid-cols-3 pt-2 border-t border-[#171717]/10"
+                  >
+                    <Input
+                      label="Full Name"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      required
+                    />
+                    <Input
+                      label="Email"
+                      type="email"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                      required
+                    />
+                    <Input
+                      label="Mobile"
+                      value={editMobile}
+                      onChange={(e) => setEditMobile(e.target.value)}
+                    />
+                    <div className="sm:col-span-3 flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingMemberId(null)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button type="submit" size="sm">
+                        Save Admin
+                      </Button>
+                    </div>
+                  </form>
+                )}
               </div>
             ))}
           </div>

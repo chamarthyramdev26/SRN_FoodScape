@@ -1,9 +1,10 @@
+import argon2 from 'argon2';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
   recordAuditLog,
   requireAdminAuth,
-  requireAdminRole,
+  requireOwner,
 } from '../../middleware/adminAuth.js';
 import { evaluateBusinessStatus, getIstNowParts } from '../../utils/businessHours.js';
 import { formatIstDateTime } from '../../utils/istTime.js';
@@ -34,7 +35,8 @@ const announcementSchema = z.object({
 export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   const router = Router();
   const auth = requireAdminAuth(supabaseAdmin, jwtSecret);
-  const managerOrOwner = requireAdminRole('owner', 'manager');
+  // Every authenticated Admin has full access to all operations modules
+  const managerOrOwner = (_req, _res, next) => next();
 
   // --- 1. CUSTOMERS (never expose MPIN hashes or auth secrets) ---
   router.get('/customers', auth, async (req, res) => {
@@ -701,35 +703,228 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     });
   });
 
+  const createAdminSchema = z.object({
+    fullName: z.string().trim().min(2, 'Full name is required (min 2 characters)'),
+    email: z.string().trim().email('Valid email address is required'),
+    mobile: z.string().trim().max(15).optional().nullable(),
+    password: z.string().min(10, 'Password must be at least 10 characters'),
+  });
+
+  const updateAdminSchema = z.object({
+    fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').optional(),
+    email: z.string().trim().email('Valid email address is required').optional(),
+    mobile: z.string().trim().max(15).optional().nullable(),
+    isActive: z.boolean().optional(),
+  });
+
+  const formatAdminMember = (row) => {
+    const isOwner = row.role === 'owner';
+    return {
+      ...row,
+      role: isOwner ? 'owner' : 'admin',
+      accountType: isOwner ? 'OWNER' : 'ADMIN',
+      isOwner,
+      mobile: row.mobile || '',
+      istCreatedAt: row.created_at ? formatIstDateTime(row.created_at) : null,
+      istLastLoginAt: row.last_login_at ? formatIstDateTime(row.last_login_at) : null,
+    };
+  };
+
   router.get('/settings/staff', auth, async (_req, res) => {
     const { data, error } = await supabaseAdmin
       .from('admin_users')
       .select('id, email, full_name, role, is_active, last_login_at, created_at')
       .order('created_at', { ascending: true });
-    if (error) return res.status(500).json({ error: 'Failed to load admin staff' });
-    return res.json({ staff: data || [] });
+    if (error) return res.status(500).json({ error: 'Failed to load admin accounts' });
+    const list = (data || [])
+      .map(formatAdminMember)
+      .sort((a, b) => Number(b.isOwner) - Number(a.isOwner));
+    return res.json({ staff: list });
+  });
+
+  router.post('/settings/staff', auth, requireOwner, async (req, res) => {
+    if (req.body?.role && String(req.body.role).toLowerCase() === 'owner') {
+      return res.status(403).json({ error: 'Cannot create a second Owner account' });
+    }
+
+    const parsed = createAdminSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid admin account payload',
+      });
+    }
+
+    const email = parsed.data.email.toLowerCase();
+    const { data: existing } = await supabaseAdmin
+      .from('admin_users')
+      .select('id')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (existing) {
+      return res.status(409).json({ error: 'An admin account with this email already exists' });
+    }
+
+    const passwordHash = await argon2.hash(parsed.data.password, {
+      type: argon2.argon2id,
+    });
+
+    const basePayload = {
+      email,
+      full_name: parsed.data.fullName,
+      role: 'admin',
+      is_active: true,
+      password_hash: passwordHash,
+    };
+    if (parsed.data.mobile?.trim()) {
+      basePayload.mobile = parsed.data.mobile.trim();
+    }
+
+    const selectCols = 'id, email, full_name, role, is_active, last_login_at, created_at';
+    let insertRes = await supabaseAdmin
+      .from('admin_users')
+      .insert(basePayload)
+      .select(selectCols)
+      .single();
+
+    if (insertRes.error && (insertRes.error.code === 'PGRST204' || insertRes.error.code === '42703')) {
+      const { mobile: _m, ...withoutMobile } = basePayload;
+      insertRes = await supabaseAdmin
+        .from('admin_users')
+        .insert(withoutMobile)
+        .select(selectCols)
+        .single();
+    }
+
+    if (insertRes.error && insertRes.error.code === '23514') {
+      // Fallback if DB migration 010 has not yet updated the legacy role check constraint
+      const { mobile: _m, ...withoutMobile } = basePayload;
+      insertRes = await supabaseAdmin
+        .from('admin_users')
+        .insert({ ...withoutMobile, role: 'staff' })
+        .select(selectCols)
+        .single();
+    }
+
+    if (insertRes.error || !insertRes.data) {
+      return res.status(400).json({ error: insertRes.error?.message || 'Failed to create admin account' });
+    }
+
+    await recordAuditLog(
+      supabaseAdmin,
+      req.admin,
+      'ADMIN_ACCOUNT_CREATED',
+      'admin_users',
+      insertRes.data.id,
+      { email: insertRes.data.email, fullName: insertRes.data.full_name, accountType: 'ADMIN' }
+    );
+
+    return res.status(201).json({
+      staffMember: formatAdminMember(insertRes.data),
+    });
   });
 
   router.patch(
     '/settings/staff/:id',
     auth,
-    requireAdminRole('owner'),
+    requireOwner,
     async (req, res) => {
-      const { role, isActive } = req.body || {};
+      if (req.body?.role !== undefined) {
+        return res.status(403).json({
+          error: 'Forbidden: account type and ownership cannot be changed',
+        });
+      }
+
+      const { data: target } = await supabaseAdmin
+        .from('admin_users')
+        .select('id, email, full_name, role, is_active')
+        .eq('id', req.params.id)
+        .maybeSingle();
+
+      if (!target) {
+        return res.status(404).json({ error: 'Admin account not found' });
+      }
+
+      const parsed = updateAdminSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid admin update payload',
+        });
+      }
+
+      if (target.role === 'owner' && parsed.data.isActive === false) {
+        return res.status(403).json({ error: 'Owner account cannot be deactivated' });
+      }
+
       const updates = { updated_at: new Date().toISOString() };
-      if (['owner', 'manager', 'staff'].includes(role)) updates.role = role;
-      if (isActive !== undefined) updates.is_active = Boolean(isActive);
+      if (parsed.data.fullName !== undefined) updates.full_name = parsed.data.fullName;
+      if (parsed.data.mobile !== undefined) updates.mobile = parsed.data.mobile?.trim() || null;
+      if (parsed.data.isActive !== undefined) updates.is_active = Boolean(parsed.data.isActive);
+      if (parsed.data.email !== undefined) {
+        const nextEmail = parsed.data.email.toLowerCase();
+        if (nextEmail !== target.email) {
+          const { data: dup } = await supabaseAdmin
+            .from('admin_users')
+            .select('id')
+            .eq('email', nextEmail)
+            .maybeSingle();
+          if (dup) {
+            return res.status(409).json({ error: 'Another admin account already uses this email' });
+          }
+          updates.email = nextEmail;
+        }
+      }
 
       const { data, error } = await supabaseAdmin
         .from('admin_users')
         .update(updates)
         .eq('id', req.params.id)
-        .select('id, email, full_name, role, is_active')
+        .select('id, email, full_name, role, is_active, last_login_at, created_at')
         .single();
 
-      if (error || !data) return res.status(400).json({ error: 'Failed to update admin user' });
-      await recordAuditLog(supabaseAdmin, req.admin, 'ADMIN_STAFF_UPDATED', 'admin_users', data.id, updates);
-      return res.json({ staffMember: data });
+      if (error || !data) return res.status(400).json({ error: 'Failed to update admin account' });
+      await recordAuditLog(supabaseAdmin, req.admin, 'ADMIN_ACCOUNT_UPDATED', 'admin_users', data.id, updates);
+      return res.json({ staffMember: formatAdminMember(data) });
+    }
+  );
+
+  router.delete(
+    '/settings/staff/:id',
+    auth,
+    requireOwner,
+    async (req, res) => {
+      const { data: target } = await supabaseAdmin
+        .from('admin_users')
+        .select('id, email, full_name, role')
+        .eq('id', req.params.id)
+        .maybeSingle();
+
+      if (!target) {
+        return res.status(404).json({ error: 'Admin account not found' });
+      }
+
+      if (target.role === 'owner' || target.id === req.admin.id) {
+        return res.status(403).json({ error: 'Owner account cannot be removed' });
+      }
+
+      const { error } = await supabaseAdmin
+        .from('admin_users')
+        .delete()
+        .eq('id', req.params.id);
+
+      if (error) {
+        return res.status(400).json({ error: 'Failed to remove admin account' });
+      }
+
+      await recordAuditLog(
+        supabaseAdmin,
+        req.admin,
+        'ADMIN_ACCOUNT_REMOVED',
+        'admin_users',
+        target.id,
+        { email: target.email, fullName: target.full_name }
+      );
+      return res.json({ removedId: target.id });
     }
   );
 

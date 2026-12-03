@@ -180,10 +180,37 @@ async function createAdminMockSupabase() {
     return builder;
   }
 
+  const storageFiles = [];
+
   return {
     db,
     paymentId,
+    storageFiles,
     from: (table) => makeQuery(table),
+    storage: {
+      from: (_bucket) => ({
+        list: async (prefix) => ({
+          data: storageFiles
+            .filter((f) => f.startsWith(`${prefix}/`))
+            .map((f) => ({ name: f.slice(prefix.length + 1) })),
+          error: null,
+        }),
+        upload: async (filePath) => {
+          storageFiles.push(filePath);
+          return { data: { path: filePath }, error: null };
+        },
+        remove: async (paths) => {
+          for (const p of paths) {
+            const idx = storageFiles.indexOf(p);
+            if (idx >= 0) storageFiles.splice(idx, 1);
+          }
+          return { data: paths, error: null };
+        },
+        getPublicUrl: (filePath) => ({
+          data: { publicUrl: `https://mock-storage.local/${filePath}` },
+        }),
+      }),
+    },
   };
 }
 
@@ -208,26 +235,133 @@ test('Admin authentication, RBAC, order transitions, payment verification & coun
     .set('Authorization', `Bearer ${customerToken}`);
   assert.equal(custAttempt.status, 401);
 
-  // 3. Staff login & RBAC check
+  // 3. Admin login & equal operational module access check
   const staffAgent = request.agent(app);
   const staffLogin = await staffAgent.post('/api/admin/auth/login').send({
     email: 'staff@srnfoodscape.in',
     password: 'StaffStrongPass123!',
   });
   assert.equal(staffLogin.status, 200);
-  assert.equal(staffLogin.body.admin.role, 'staff');
+  assert.equal(staffLogin.body.admin.role, 'admin');
+  assert.equal(staffLogin.body.admin.accountType, 'ADMIN');
+  assert.equal(staffLogin.body.admin.isOwner, false);
 
-  // Staff cannot reset daily counter (requires owner/manager)
+  // Admin cannot create, modify, deactivate, delete, or promote to Owner
+  const nonOwnerCreate = await staffAgent.post('/api/admin/settings/staff').send({
+    fullName: 'Another Admin',
+    email: 'other@srnfoodscape.in',
+    password: 'AnotherStrongPass123!',
+  });
+  assert.equal(nonOwnerCreate.status, 403);
+
+  const ownerId = mockSupabase.db.admin_users[0].id;
+  const staffId = staffLogin.body.admin.id;
+
+  const nonOwnerModifyOwner = await staffAgent
+    .patch(`/api/admin/settings/staff/${ownerId}`)
+    .send({ fullName: 'Hacked Owner' });
+  assert.equal(nonOwnerModifyOwner.status, 403);
+
+  const nonOwnerPromoteSelf = await staffAgent
+    .patch(`/api/admin/settings/staff/${staffId}`)
+    .send({ role: 'owner' });
+  assert.equal(nonOwnerPromoteSelf.status, 403);
+
+  const nonOwnerDelete = await staffAgent.delete(`/api/admin/settings/staff/${ownerId}`);
+  assert.equal(nonOwnerDelete.status, 403);
+
+  // Every Admin has equal access to operational modules (including counter reset)
   const staffReset = await staffAgent.post('/api/admin/counter/reset').send({ confirm: true });
-  assert.equal(staffReset.status, 403);
+  assert.equal(staffReset.status, 200);
 
-  // 4. Owner login & KPI dashboard
+  // 4. Owner login & KPI dashboard + Admin Team management
   const ownerAgent = request.agent(app);
   const ownerLogin = await ownerAgent.post('/api/admin/auth/login').send({
     email: 'owner@srnfoodscape.in',
     password: 'OwnerStrongPass123!',
   });
   assert.equal(ownerLogin.status, 200);
+  assert.equal(ownerLogin.body.admin.role, 'owner');
+  assert.equal(ownerLogin.body.admin.accountType, 'OWNER');
+  assert.equal(ownerLogin.body.admin.isOwner, true);
+
+  // Owner cannot create a second Owner or remove/deactivate Owner
+  const secondOwnerAttempt = await ownerAgent.post('/api/admin/settings/staff').send({
+    fullName: 'Second Owner',
+    email: 'owner2@srnfoodscape.in',
+    role: 'owner',
+    password: 'SecondOwnerPass123!',
+  });
+  assert.equal(secondOwnerAttempt.status, 403);
+
+  const deactivateOwnerAttempt = await ownerAgent
+    .patch(`/api/admin/settings/staff/${ownerId}`)
+    .send({ isActive: false });
+  assert.equal(deactivateOwnerAttempt.status, 403);
+
+  const deleteOwnerAttempt = await ownerAgent.delete(`/api/admin/settings/staff/${ownerId}`);
+  assert.equal(deleteOwnerAttempt.status, 403);
+
+  // Owner creates a new Admin with separate credentials
+  const createAdminRes = await ownerAgent.post('/api/admin/settings/staff').send({
+    fullName: 'New Team Admin',
+    email: 'newadmin@srnfoodscape.in',
+    mobile: '9876543211',
+    password: 'NewAdminPass123!',
+  });
+  assert.equal(createAdminRes.status, 201);
+  assert.equal(createAdminRes.body.staffMember.accountType, 'ADMIN');
+  assert.equal(createAdminRes.body.staffMember.isOwner, false);
+  const createdAdminId = createAdminRes.body.staffMember.id;
+
+  // New Admin logs in with their own credentials
+  const newAdminAgent = request.agent(app);
+  const newAdminLogin = await newAdminAgent.post('/api/admin/auth/login').send({
+    email: 'newadmin@srnfoodscape.in',
+    password: 'NewAdminPass123!',
+  });
+  assert.equal(newAdminLogin.status, 200);
+  assert.equal(newAdminLogin.body.admin.email, 'newadmin@srnfoodscape.in');
+  assert.equal(newAdminLogin.body.admin.accountType, 'ADMIN');
+  assert.equal(newAdminLogin.body.admin.isOwner, false);
+
+  // Admin cannot deactivate another Admin
+  const adminDeactivateOther = await staffAgent
+    .patch(`/api/admin/settings/staff/${createdAdminId}`)
+    .send({ isActive: false });
+  assert.equal(adminDeactivateOther.status, 403);
+
+  // Owner edits, deactivates, reactivates, and removes the Admin
+  const editAdminRes = await ownerAgent
+    .patch(`/api/admin/settings/staff/${createdAdminId}`)
+    .send({ fullName: 'Updated Team Admin' });
+  assert.equal(editAdminRes.status, 200);
+  assert.equal(editAdminRes.body.staffMember.full_name, 'Updated Team Admin');
+
+  const deactivateRes = await ownerAgent
+    .patch(`/api/admin/settings/staff/${createdAdminId}`)
+    .send({ isActive: false });
+  assert.equal(deactivateRes.status, 200);
+  assert.equal(deactivateRes.body.staffMember.is_active, false);
+
+  // Deactivated Admin cannot use session or log in
+  const blockedAfterDeactivate = await newAdminAgent.get('/api/admin/dashboard');
+  assert.equal(blockedAfterDeactivate.status, 403);
+
+  const deactivatedLogin = await request(app).post('/api/admin/auth/login').send({
+    email: 'newadmin@srnfoodscape.in',
+    password: 'NewAdminPass123!',
+  });
+  assert.equal(deactivatedLogin.status, 401);
+
+  const reactivateRes = await ownerAgent
+    .patch(`/api/admin/settings/staff/${createdAdminId}`)
+    .send({ isActive: true });
+  assert.equal(reactivateRes.status, 200);
+  assert.equal(reactivateRes.body.staffMember.is_active, true);
+
+  const removeRes = await ownerAgent.delete(`/api/admin/settings/staff/${createdAdminId}`);
+  assert.equal(removeRes.status, 200);
 
   const dash = await ownerAgent.get('/api/admin/dashboard');
   assert.equal(dash.status, 200);
@@ -283,7 +417,7 @@ test('Admin authentication, RBAC, order transitions, payment verification & coun
   const okReset = await ownerAgent.post('/api/admin/counter/reset').send({ confirm: true });
   assert.equal(okReset.status, 200);
   assert.equal(okReset.body.lastSeq, 0);
-  assert.equal(okReset.body.resetGeneration, 1);
+  assert.equal(okReset.body.resetGeneration, 2);
   assert.equal(mockSupabase.db.orders.length, 1); // historical order preserved
 });
 
@@ -397,7 +531,7 @@ test('Admin business contact settings update & public storefront sync', async ()
 
   const app = createApp({ supabaseAdmin: mockSupabase, jwtSecret: TEST_JWT_SECRET });
 
-  // Staff cannot update contact settings
+  // All admins can update contact settings
   const staffAgent = request.agent(app);
   await staffAgent.post('/api/admin/auth/login').send({
     email: 'staff@srnfoodscape.in',
@@ -406,7 +540,7 @@ test('Admin business contact settings update & public storefront sync', async ()
   const staffAttempt = await staffAgent
     .put('/api/admin/settings/contact')
     .send({ primary: '9876543210' });
-  assert.equal(staffAttempt.status, 403);
+  assert.equal(staffAttempt.status, 200);
 
   // Owner updates & normalizes Indian mobile
   const ownerAgent = request.agent(app);
@@ -432,4 +566,59 @@ test('Admin business contact settings update & public storefront sync', async ()
   assert.equal(storeRes.status, 200);
   assert.equal(storeRes.body.contact.primary, '9876543210');
   assert.equal(storeRes.body.contact.isDemoContact, false);
+});
+
+test('Category photo upload, replacement, removal & customer menu display', async () => {
+  const mockSupabase = await createAdminMockSupabase();
+  mockSupabase.db.categories = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Sugarcane Juice',
+      slug: 'sugarcane-juice',
+      description: 'Cold-pressed sugarcane',
+      sort_order: 1,
+      is_active: true,
+      image_path: null,
+    },
+  ];
+  mockSupabase.db.products = [];
+
+  const app = createApp({ supabaseAdmin: mockSupabase, jwtSecret: TEST_JWT_SECRET });
+  const ownerAgent = request.agent(app);
+  await ownerAgent.post('/api/admin/auth/login').send({
+    email: 'owner@srnfoodscape.in',
+    password: 'OwnerStrongPass123!',
+  });
+
+  const catId = '11111111-1111-4111-8111-111111111111';
+  const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+  // 1. Upload category image
+  const upload1 = await ownerAgent
+    .post(`/api/admin/categories/${catId}/image`)
+    .attach('image', tinyPng, { filename: 'cat1.png', contentType: 'image/png' });
+  assert.equal(upload1.status, 200);
+  assert.ok(upload1.body.imageUrl.includes(`categories/${catId}-`));
+
+  // 2. Customer /api/menu returns uploaded category imageUrl
+  const menuRes1 = await request(app).get('/api/menu');
+  assert.equal(menuRes1.status, 200);
+  const catInMenu1 = menuRes1.body.categories.find((c) => c.id === catId);
+  assert.equal(catInMenu1.imageUrl, upload1.body.imageUrl);
+
+  // 3. Replace category image (old file cleaned up)
+  const upload2 = await ownerAgent
+    .post(`/api/admin/categories/${catId}/image`)
+    .attach('image', tinyPng, { filename: 'cat2.png', contentType: 'image/png' });
+  assert.equal(upload2.status, 200);
+  assert.equal(mockSupabase.storageFiles.length, 1);
+
+  // 4. Remove category image
+  const delRes = await ownerAgent.delete(`/api/admin/categories/${catId}/image`);
+  assert.equal(delRes.status, 200);
+  assert.equal(mockSupabase.storageFiles.length, 0);
+
+  const menuRes2 = await request(app).get('/api/menu');
+  const catInMenu2 = menuRes2.body.categories.find((c) => c.id === catId);
+  assert.equal(catInMenu2.imageUrl, null);
 });

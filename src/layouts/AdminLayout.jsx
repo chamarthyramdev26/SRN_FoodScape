@@ -157,7 +157,9 @@ export function AdminLayout() {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <Badge tone="gold">{admin.role.toUpperCase()}</Badge>
+            <Badge tone="gold">
+              {admin.accountType || (admin.isOwner ? 'OWNER' : 'ADMIN')}
+            </Badge>
           </div>
           <div className="flex items-center gap-3">
             <AdminNotificationBell />

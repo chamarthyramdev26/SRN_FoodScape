@@ -17,6 +17,7 @@ import {
   SodaFizzGraphic,
   SugarcaneStalkGraphic,
 } from '../components/common/FoodGraphics';
+import { FreshFruitsCard } from '../components/common/FreshFruitsCard';
 import { LoadingState } from '../components/common/LoadingState';
 import { ProductCard } from '../components/common/ProductCard';
 import { SugarcaneSpotlight } from '../components/common/SugarcaneSpotlight';
@@ -76,8 +77,16 @@ export function HomePage() {
     .filter((c) => c.slug !== 'all')
     .map((cat) => {
       const lead = products.find((p) => p.category === cat.slug);
-      return { ...cat, imageUrl: lead?.imageUrl || null, palette: lead?.palette };
+      return {
+        ...cat,
+        imageUrl: cat.imageUrl || lead?.imageUrl || null,
+        palette: lead?.palette,
+      };
     });
+
+  const hasActiveFreshFruits =
+    categoryCards.some((c) => c.slug === 'fresh-fruits') &&
+    products.some((p) => p.category === 'fresh-fruits');
 
   return (
     <div>
@@ -268,7 +277,7 @@ export function HomePage() {
             </Link>
           </div>
 
-          <div className="grid gap-5 sm:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {categoryCards.map((cat) => (
               <Link
                 key={cat.id}
@@ -297,6 +306,8 @@ export function HomePage() {
                 </div>
               </Link>
             ))}
+
+            {!hasActiveFreshFruits && <FreshFruitsCard />}
           </div>
         </div>
       </section>

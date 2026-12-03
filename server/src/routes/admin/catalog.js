@@ -4,7 +4,6 @@ import { z } from 'zod';
 import {
   recordAuditLog,
   requireAdminAuth,
-  requireAdminRole,
 } from '../../middleware/adminAuth.js';
 
 const upload = multer({
@@ -64,7 +63,8 @@ const restaurantSchema = z.object({
 export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   const router = Router();
   const auth = requireAdminAuth(supabaseAdmin, jwtSecret);
-  const managerOrOwner = requireAdminRole('owner', 'manager');
+  // Every authenticated Admin has full access to all catalog modules
+  const managerOrOwner = (_req, _res, next) => next();
 
   // --- PRODUCTS CRUD ---
   router.get('/products', auth, async (req, res) => {
@@ -305,8 +305,45 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   );
 
   // --- CATEGORIES CRUD ---
+  async function getCategoryStorageMap() {
+    try {
+      const { data: files } = await supabaseAdmin.storage
+        .from('product-images')
+        .list('categories', { limit: 200 });
+      const map = {};
+      for (const f of files || []) {
+        // Filenames are formatted as <uuid>-<timestamp>.<ext>
+        const match = f.name?.match(/^([0-9a-f-]{36})-/i);
+        if (match) {
+          const catId = match[1];
+          const path = `categories/${f.name}`;
+          if (!map[catId] || path > map[catId]) map[catId] = path;
+        }
+      }
+      return map;
+    } catch {
+      return {};
+    }
+  }
+
+  async function removeCategoryStorageFiles(categoryId) {
+    try {
+      const { data: files } = await supabaseAdmin.storage
+        .from('product-images')
+        .list('categories', { limit: 200 });
+      const toRemove = (files || [])
+        .filter((f) => f.name?.startsWith(`${categoryId}-`))
+        .map((f) => `categories/${f.name}`);
+      if (toRemove.length > 0) {
+        await supabaseAdmin.storage.from('product-images').remove(toRemove);
+      }
+    } catch {
+      // Non-fatal storage cleanup
+    }
+  }
+
   router.get('/categories', auth, async (_req, res) => {
-    const [{ data: categories, error }, { data: products }] = await Promise.all([
+    const [{ data: categories, error }, { data: products }, storageMap] = await Promise.all([
       supabaseAdmin
         .from('categories')
         .select('*')
@@ -315,6 +352,7 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
         .from('products')
         .select('id, category_id')
         .eq('is_archived', false),
+      getCategoryStorageMap(),
     ]);
 
     if (error) return res.status(500).json({ error: 'Failed to load categories' });
@@ -325,12 +363,107 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     }
 
     return res.json({
-      categories: (categories || []).map((c) => ({
-        ...c,
-        productCount: counts[c.id] || 0,
-      })),
+      categories: (categories || []).map((c) => {
+        const imagePath = c.image_path !== undefined ? c.image_path : storageMap[c.id] || null;
+        const imageUrl = imagePath
+          ? supabaseAdmin.storage.from('product-images').getPublicUrl(imagePath)?.data?.publicUrl || null
+          : null;
+        return {
+          ...c,
+          imagePath,
+          imageUrl,
+          productCount: counts[c.id] || 0,
+        };
+      }),
     });
   });
+
+  router.post(
+    '/categories/:id/image',
+    auth,
+    managerOrOwner,
+    upload.single('image'),
+    async (req, res) => {
+      try {
+        if (!req.file) {
+          return res.status(400).json({ error: 'Image file is required' });
+        }
+        await removeCategoryStorageFiles(req.params.id);
+
+        const ext = req.file.mimetype.split('/')[1] || 'png';
+        const filePath = `categories/${req.params.id}-${Date.now()}.${ext}`;
+
+        const { error: uploadErr } = await supabaseAdmin.storage
+          .from('product-images')
+          .upload(filePath, req.file.buffer, {
+            contentType: req.file.mimetype,
+            upsert: true,
+          });
+
+        if (uploadErr) {
+          return res.status(500).json({ error: uploadErr.message || 'Storage upload failed' });
+        }
+
+        const { error: dbErr } = await supabaseAdmin
+          .from('categories')
+          .update({ image_path: filePath, updated_at: new Date().toISOString() })
+          .eq('id', req.params.id);
+
+        if (dbErr && dbErr.code !== 'PGRST204' && dbErr.code !== '42703') {
+          return res.status(500).json({ error: 'Failed to save category image path' });
+        }
+
+        const publicUrl =
+          supabaseAdmin.storage.from('product-images').getPublicUrl(filePath)?.data
+            ?.publicUrl || null;
+
+        await recordAuditLog(
+          supabaseAdmin,
+          req.admin,
+          'CATEGORY_IMAGE_UPLOADED',
+          'categories',
+          req.params.id,
+          { filePath }
+        );
+
+        return res.json({ imagePath: filePath, imageUrl: publicUrl });
+      } catch (err) {
+        return res.status(500).json({ error: err.message || 'Category image upload failed' });
+      }
+    }
+  );
+
+  router.delete(
+    '/categories/:id/image',
+    auth,
+    managerOrOwner,
+    async (req, res) => {
+      try {
+        await removeCategoryStorageFiles(req.params.id);
+
+        const { error: dbErr } = await supabaseAdmin
+          .from('categories')
+          .update({ image_path: null, updated_at: new Date().toISOString() })
+          .eq('id', req.params.id);
+
+        if (dbErr && dbErr.code !== 'PGRST204' && dbErr.code !== '42703') {
+          return res.status(500).json({ error: 'Failed to remove category image path' });
+        }
+
+        await recordAuditLog(
+          supabaseAdmin,
+          req.admin,
+          'CATEGORY_IMAGE_REMOVED',
+          'categories',
+          req.params.id
+        );
+
+        return res.json({ removed: true });
+      } catch (err) {
+        return res.status(500).json({ error: err.message || 'Category image removal failed' });
+      }
+    }
+  );
 
   router.post('/categories', auth, managerOrOwner, async (req, res) => {
     const parsed = categorySchema.safeParse(req.body);
@@ -455,7 +588,7 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     });
   });
 
-  router.post('/restaurants', auth, requireAdminRole('owner'), async (req, res) => {
+  router.post('/restaurants', auth, async (req, res) => {
     const parsed = restaurantSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'Invalid restaurant payload' });
@@ -480,7 +613,7 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     return res.status(201).json({ restaurant: data });
   });
 
-  router.patch('/restaurants/:id', auth, requireAdminRole('owner'), async (req, res) => {
+  router.patch('/restaurants/:id', auth, async (req, res) => {
     const parsed = restaurantSchema.partial().safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'Invalid restaurant update' });
@@ -509,7 +642,6 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   router.post(
     '/restaurants/move-products',
     auth,
-    requireAdminRole('owner', 'manager'),
     async (req, res) => {
       const schema = z.object({
         productIds: z.array(z.string().uuid()).min(1),

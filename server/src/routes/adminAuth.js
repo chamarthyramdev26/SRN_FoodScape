@@ -62,11 +62,15 @@ export function createAdminAuthRouter({ supabaseAdmin, jwtSecret }) {
         .update({ last_login_at: new Date().toISOString() })
         .eq('id', admin.id);
 
+      const isOwner = admin.role === 'owner';
+      const normalizedRole = isOwner ? 'owner' : 'admin';
+      const accountType = isOwner ? 'OWNER' : 'ADMIN';
+
       const token = signAdminToken(
         {
           adminId: admin.id,
           email: admin.email,
-          role: admin.role,
+          role: normalizedRole,
         },
         jwtSecret
       );
@@ -74,7 +78,7 @@ export function createAdminAuthRouter({ supabaseAdmin, jwtSecret }) {
 
       await recordAuditLog(
         supabaseAdmin,
-        { id: admin.id, email: admin.email, role: admin.role },
+        { id: admin.id, email: admin.email, role: normalizedRole },
         'ADMIN_LOGIN',
         'admin_users',
         admin.id
@@ -85,7 +89,9 @@ export function createAdminAuthRouter({ supabaseAdmin, jwtSecret }) {
           id: admin.id,
           email: admin.email,
           fullName: admin.full_name,
-          role: admin.role,
+          role: normalizedRole,
+          accountType,
+          isOwner,
         },
       });
     } catch (err) {

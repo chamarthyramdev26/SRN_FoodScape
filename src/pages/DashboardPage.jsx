@@ -14,9 +14,11 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { MasalaBowlGraphic } from '../components/common/FoodGraphics';
+import { FreshFruitsCard } from '../components/common/FreshFruitsCard';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useMenu } from '../hooks/useMenu';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { apiRequest } from '../services/apiClient';
 import { BRAND_INFO } from '../services/mockData';
@@ -52,8 +54,13 @@ const QUICK_LINKS = [
 export function DashboardPage() {
   const { customer, isAuthenticated, logout } = useAuth();
   const { totalItems, subtotal } = useCart();
+  const { categories, products } = useMenu();
   const prefersReduced = useReducedMotion();
   const [recentOrder, setRecentOrder] = useState(null);
+
+  const hasActiveFreshFruits =
+    categories.some((c) => c.slug === 'fresh-fruits') &&
+    products.some((p) => p.category === 'fresh-fruits');
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -177,6 +184,17 @@ export function DashboardPage() {
           })}
         </div>
       </div>
+
+      {!hasActiveFreshFruits && (
+        <div>
+          <h2 className="font-display text-xl font-extrabold text-[#171717] mb-4">
+            Upcoming Category
+          </h2>
+          <div className="max-w-sm">
+            <FreshFruitsCard />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
