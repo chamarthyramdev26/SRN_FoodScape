@@ -12,9 +12,14 @@ import { computePrepTiming } from '../../utils/prepTiming.js';
 import { generateOrderReceiptBuffer } from '../../utils/receiptPdf.js';
 
 export const ALLOWED_STATUS_TRANSITIONS = {
+  RECEIVED: ['COMPLETED', 'CANCELLED'],
   PENDING: ['COMPLETED', 'CANCELLED'],
+  CONFIRMED: ['COMPLETED', 'CANCELLED'],
+  PREPARING: ['COMPLETED', 'CANCELLED'],
+  READY: ['COMPLETED', 'CANCELLED'],
   COMPLETED: [],
   CANCELLED: [],
+  COLLECTED: [],
 };
 
 const statusUpdateSchema = z.object({
@@ -122,7 +127,19 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
       const q = String(search || '').trim().toLowerCase();
       const formatted = dateScopedOrders
         .filter((o) => {
-          if (status && status !== 'ALL' && o.order_status !== status) return false;
+          if (status && status !== 'ALL') {
+            if (status === 'PENDING') {
+              if (!['PENDING', 'RECEIVED', 'CONFIRMED', 'PREPARING', 'READY'].includes(o.order_status)) {
+                return false;
+              }
+            } else if (status === 'COMPLETED') {
+              if (!['COMPLETED', 'COLLECTED'].includes(o.order_status)) {
+                return false;
+              }
+            } else if (o.order_status !== status) {
+              return false;
+            }
+          }
           if (paymentStatus && paymentStatus !== 'ALL' && o.payment_status !== paymentStatus) {
             return false;
           }

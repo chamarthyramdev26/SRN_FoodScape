@@ -782,3 +782,98 @@ test('Order ID format SRN-[TOTAL]-[DD]-[SEQ] and daily sequence reset', () => {
     'SRN-99.5-09-100'
   );
 });
+
+test('RECEIVED -> COMPLETED and RECEIVED -> CANCELLED transitions preserve payment status & update summary', async () => {
+  const mockSupabase = await createAdminMockSupabase();
+  mockSupabase.db.orders = [
+    {
+      id: '22222222-2222-4222-8222-000000000001',
+      order_code: 'SRN-109-03-001',
+      customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      customer_name: 'Order One',
+      customer_mobile: '9876543210',
+      pickup_location: 'VIT-AP Main Gate',
+      payment_preference: 'Cash',
+      payment_status: 'PENDING',
+      order_status: 'RECEIVED',
+      subtotal: 109,
+      total_amount: 109,
+      ist_order_date: '2026-12-03',
+      created_at: '2026-12-03T06:00:00.000Z',
+    },
+    {
+      id: '22222222-2222-4222-8222-000000000002',
+      order_code: 'SRN-250-03-002',
+      customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      customer_name: 'Order Two',
+      customer_mobile: '9876543211',
+      pickup_location: 'VIT-AP Main Gate',
+      payment_preference: 'UPI',
+      payment_status: 'PENDING',
+      order_status: 'RECEIVED',
+      subtotal: 250,
+      total_amount: 250,
+      ist_order_date: '2026-12-03',
+      created_at: '2026-12-03T06:05:00.000Z',
+    },
+  ];
+  mockSupabase.db.order_items = [];
+
+  const app = createApp({ supabaseAdmin: mockSupabase, jwtSecret: TEST_JWT_SECRET });
+
+  // Unauthenticated caller cannot update status
+  const unauthAttempt = await request(app)
+    .patch('/api/admin/orders/SRN-109-03-001/status')
+    .send({ status: 'COMPLETED' });
+  assert.equal(unauthAttempt.status, 401);
+
+  const ownerAgent = request.agent(app);
+  await ownerAgent.post('/api/admin/auth/login').send({
+    email: 'owner@srnfoodscape.in',
+    password: 'OwnerStrongPass123!',
+  });
+
+  // Both RECEIVED orders appear in PENDING filter
+  const initialPending = await ownerAgent.get('/api/admin/orders?date=2026-12-03&status=PENDING');
+  assert.equal(initialPending.status, 200);
+  assert.equal(initialPending.body.orders.length, 2);
+
+  // 1. RECEIVED -> COMPLETED (payment_status stays PENDING)
+  const completeRes = await ownerAgent
+    .patch('/api/admin/orders/SRN-109-03-001/status')
+    .send({ status: 'COMPLETED' });
+  assert.equal(completeRes.status, 200);
+  assert.equal(completeRes.body.order.order_status, 'COMPLETED');
+  assert.equal(completeRes.body.order.payment_status, 'PENDING');
+
+  // Cannot complete an already COMPLETED order again
+  const reComplete = await ownerAgent
+    .patch('/api/admin/orders/SRN-109-03-001/status')
+    .send({ status: 'COMPLETED' });
+  assert.equal(reComplete.status, 400);
+
+  // 2. RECEIVED -> CANCELLED (payment_status stays PENDING)
+  const cancelRes = await ownerAgent
+    .patch('/api/admin/orders/SRN-250-03-002/status')
+    .send({ status: 'CANCELLED' });
+  assert.equal(cancelRes.status, 200);
+  assert.equal(cancelRes.body.order.order_status, 'CANCELLED');
+  assert.equal(cancelRes.body.order.payment_status, 'PENDING');
+
+  // Cannot cancel an already CANCELLED order again
+  const reCancel = await ownerAgent
+    .patch('/api/admin/orders/SRN-250-03-002/status')
+    .send({ status: 'CANCELLED' });
+  assert.equal(reCancel.status, 400);
+
+  // Pending filter is now empty and daily summary reflects 1 completed, 1 cancelled, 0 pending
+  const afterPending = await ownerAgent.get('/api/admin/orders?date=2026-12-03&status=PENDING');
+  assert.equal(afterPending.status, 200);
+  assert.equal(afterPending.body.orders.length, 0);
+  assert.equal(afterPending.body.summary.totalOrders, 2);
+  assert.equal(afterPending.body.summary.completedOrders, 1);
+  assert.equal(afterPending.body.summary.cancelledOrders, 1);
+  assert.equal(afterPending.body.summary.pendingOrders, 0);
+  assert.equal(afterPending.body.summary.paidAmount, 0);
+  assert.equal(afterPending.body.summary.pendingPaymentAmount, 359);
+});
