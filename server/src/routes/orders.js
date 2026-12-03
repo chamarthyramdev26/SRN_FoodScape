@@ -125,6 +125,8 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
         .select('*, order_items(*)')
         .eq('order_code', orderCode)
         .eq('customer_id', req.user.customerId)
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (error || !order) {
@@ -147,6 +149,8 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
         .select('*, order_items(*)')
         .eq('order_code', orderCode)
         .eq('customer_id', req.user.customerId)
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (error || !order) {

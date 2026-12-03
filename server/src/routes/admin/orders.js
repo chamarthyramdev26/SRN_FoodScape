@@ -217,6 +217,8 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
       .from('orders')
       .select('*, order_items(*)')
       .eq('order_code', req.params.orderCode)
+      .order('created_at', { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (error || !order) return res.status(404).json({ error: 'Order not found' });
@@ -237,6 +239,8 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
         .from('orders')
         .select('*')
         .eq('order_code', req.params.orderCode)
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (fetchErr || !order) return res.status(404).json({ error: 'Order not found' });

@@ -80,3 +80,17 @@ export function formatIstDateLabel(dateKey) {
     fullDateLabel: `${dayNum} ${monthShort} ${year} (${weekday})`,
   };
 }
+
+/**
+ * Formats an Order ID as SRN-[TOTAL AMOUNT]-[DD]-[ORDER SEQUENCE]
+ * e.g. SRN-109-03-001, SRN-250-03-002.
+ */
+export function formatOrderCode({ totalAmount, istDateKey, sequence }) {
+  const num = Number(totalAmount || 0);
+  const amountStr = Number.isInteger(num)
+    ? String(num)
+    : String(Number(num.toFixed(2)));
+  const dayStr = String(istDateKey || getIstDateKey()).slice(8, 10);
+  const seqStr = String(Math.max(1, Number(sequence || 1))).padStart(3, '0');
+  return `SRN-${amountStr}-${dayStr}-${seqStr}`;
+}

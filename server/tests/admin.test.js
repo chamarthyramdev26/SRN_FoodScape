@@ -5,7 +5,7 @@ import argon2 from 'argon2';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { evaluateBusinessStatus } from '../src/utils/businessHours.js';
-import { getIstDateKey, getOrderBusinessDate } from '../src/utils/istTime.js';
+import { formatOrderCode, getIstDateKey, getOrderBusinessDate } from '../src/utils/istTime.js';
 import { calculateOrderPrepEstimateMinutes } from '../src/utils/prepEstimate.js';
 import { computePrepTiming, sanitizeOrderForCustomer } from '../src/utils/prepTiming.js';
 import { signSessionToken } from '../src/utils/session.js';
@@ -752,4 +752,33 @@ test('Date-wise Orders grouping (midnight IST boundary), daily summary, and Dail
   assert.equal(dec2Pdf.headers['content-type'], 'application/pdf');
   assert.ok(dec2Pdf.body.toString('ascii', 0, 5) === '%PDF-');
   assert.equal(mockSupabase.db.orders.length, 3);
+});
+
+test('Order ID format SRN-[TOTAL]-[DD]-[SEQ] and daily sequence reset', () => {
+  // Exact spec examples:
+  assert.equal(
+    formatOrderCode({ totalAmount: 109, istDateKey: '2026-12-03', sequence: 1 }),
+    'SRN-109-03-001'
+  );
+  assert.equal(
+    formatOrderCode({ totalAmount: 250, istDateKey: '2026-12-03', sequence: 2 }),
+    'SRN-250-03-002'
+  );
+  assert.equal(
+    formatOrderCode({ totalAmount: 80, istDateKey: '2026-12-04', sequence: 1 }),
+    'SRN-80-04-001'
+  );
+  assert.equal(
+    formatOrderCode({ totalAmount: 150, istDateKey: '2026-12-04', sequence: 2 }),
+    'SRN-150-04-002'
+  );
+  // Whole rupee without decimals, 2-digit day only, 3-digit sequence last
+  assert.equal(
+    formatOrderCode({ totalAmount: 99.0, istDateKey: '2026-01-09', sequence: 12 }),
+    'SRN-99-09-012'
+  );
+  assert.equal(
+    formatOrderCode({ totalAmount: 99.5, istDateKey: '2026-01-09', sequence: 100 }),
+    'SRN-99.5-09-100'
+  );
 });

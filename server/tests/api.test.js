@@ -289,7 +289,7 @@ function createMockSupabase() {
       }
 
       db.dailySeq += 1;
-      const orderCode = `SRN-20261202-${String(db.dailySeq).padStart(4, '0')}`;
+      const orderCode = `SRN-${subtotal}-02-${String(db.dailySeq).padStart(3, '0')}`;
       const order = {
         id: crypto.randomUUID(),
         order_code: orderCode,
@@ -299,11 +299,12 @@ function createMockSupabase() {
         pickup_location: 'VIT-AP Main Gate',
         payment_preference: params.p_payment_preference,
         payment_status: 'PENDING',
-        order_status: 'RECEIVED',
+        order_status: 'PENDING',
         subtotal,
         total_amount: subtotal,
         idempotency_key: params.p_idempotency_key,
         ist_order_date: '2026-12-02',
+        daily_sequence: db.dailySeq,
         created_at: new Date().toISOString(),
       };
       db.orders.push(order);
