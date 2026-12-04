@@ -281,6 +281,24 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   // --- 3. OPENING & CLOSING HOURS (Asia/Kolkata) ---
+  const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+  function synthesizeRestaurantHours(rest) {
+    const workingSet = new Set(
+      Array.isArray(rest?.working_days) ? rest.working_days : [0, 1, 2, 3, 4, 5, 6]
+    );
+    const openTime = rest?.opening_time || '08:00';
+    const closeTime = rest?.closing_time || '22:30';
+    return [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      restaurant_id: rest?.id || null,
+      day_of_week: day,
+      day_name: DAY_NAMES[day],
+      is_open: workingSet.has(day),
+      open_time: openTime.length === 5 ? `${openTime}:00` : openTime,
+      close_time: closeTime.length === 5 ? `${closeTime}:00` : closeTime,
+    }));
+  }
+
   router.get('/hours', auth, async (req, res) => {
     const target = await resolveTargetRestaurant(req.admin, req.query.restaurantId);
     if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
@@ -289,56 +307,131 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     let hoursQuery = supabaseAdmin.from('business_hours').select('*').order('day_of_week');
     if (restaurantId) hoursQuery = hoursQuery.eq('restaurant_id', restaurantId);
 
-    const [{ data: hours }, { data: restSettings }, { data: defaultSettings }] = await Promise.all([
+    const [{ data: hours }, { data: restRow }, { data: restSettings }, { data: defaultSettings }] = await Promise.all([
       hoursQuery,
+      restaurantId
+        ? supabaseAdmin
+            .from('restaurants')
+            .select('id, name, opening_time, closing_time, working_days, manual_override, closure_reason, contact_number, secondary_contact_number, is_demo_contact')
+            .eq('id', restaurantId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
       restaurantId
         ? supabaseAdmin.from('business_settings').select('*').eq('restaurant_id', restaurantId).maybeSingle()
         : Promise.resolve({ data: null }),
       supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
     ]);
 
-    const settings = restSettings || defaultSettings || { manual_override: 'AUTO', special_holidays: [] };
+    const effectiveHours = hours && hours.length > 0 ? hours : synthesizeRestaurantHours(restRow);
+    const baseSettings = restSettings || defaultSettings || { manual_override: 'AUTO', special_holidays: [] };
+    const settings = {
+      ...baseSettings,
+      manual_override: restRow?.manual_override || baseSettings.manual_override || 'AUTO',
+      closure_reason: restRow?.closure_reason ?? baseSettings.closure_reason ?? '',
+    };
+
     return res.json({
       restaurantId,
-      hours: hours || [],
+      restaurant: restRow || null,
+      hours: effectiveHours,
       settings,
-      liveStatus: evaluateBusinessStatus(hours || [], settings),
+      liveStatus: evaluateBusinessStatus(effectiveHours, settings),
     });
   });
 
   router.put('/hours', auth, managerOrOwner, async (req, res) => {
-    const { hours, manualOverride, closureReason, specialHolidays, restaurantId: bodyRestId } = req.body || {};
+    const {
+      hours,
+      manualOverride,
+      closureReason,
+      specialHolidays,
+      contactPrimary,
+      contactSecondary,
+      restaurantId: bodyRestId,
+    } = req.body || {};
     const target = await resolveTargetRestaurant(req.admin, bodyRestId || req.query.restaurantId);
     if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
     const restaurantId = target.restaurantId;
 
     if (Array.isArray(hours)) {
       for (const h of hours) {
-        let q = supabaseAdmin
+        let existingQuery = supabaseAdmin
           .from('business_hours')
-          .update({
-            is_open: Boolean(h.is_open),
-            open_time: h.open_time,
-            close_time: h.close_time,
-            updated_at: new Date().toISOString(),
-          })
+          .select('day_of_week')
           .eq('day_of_week', h.day_of_week);
-        if (restaurantId) q = q.eq('restaurant_id', restaurantId);
-        await q;
+        if (restaurantId) existingQuery = existingQuery.eq('restaurant_id', restaurantId);
+        const { data: existingDay } = await existingQuery.maybeSingle();
+
+        const dayPayload = {
+          is_open: Boolean(h.is_open),
+          open_time: h.open_time,
+          close_time: h.close_time,
+          updated_at: new Date().toISOString(),
+        };
+
+        if (existingDay) {
+          let q = supabaseAdmin
+            .from('business_hours')
+            .update(dayPayload)
+            .eq('day_of_week', h.day_of_week);
+          if (restaurantId) q = q.eq('restaurant_id', restaurantId);
+          await q;
+        } else {
+          await supabaseAdmin.from('business_hours').insert({
+            ...(restaurantId ? { restaurant_id: restaurantId } : {}),
+            day_of_week: h.day_of_week,
+            day_name: h.day_name || DAY_NAMES[h.day_of_week] || `Day ${h.day_of_week}`,
+            ...dayPayload,
+          });
+        }
       }
+    }
+
+    const restPatch = {};
+    if (Array.isArray(hours) && hours.length > 0) {
+      const openDays = hours.filter((h) => h.is_open).map((h) => Number(h.day_of_week));
+      const firstOpen = hours.find((h) => h.is_open) || hours[0];
+      if (firstOpen?.open_time) restPatch.opening_time = String(firstOpen.open_time).slice(0, 5);
+      if (firstOpen?.close_time) restPatch.closing_time = String(firstOpen.close_time).slice(0, 5);
+      restPatch.working_days = openDays;
+    }
+
+    if (contactPrimary !== undefined) {
+      const primary = normalizeIndianMobile(contactPrimary);
+      const rawSecondary = String(contactSecondary || '').trim();
+      const secondary = rawSecondary ? normalizeIndianMobile(rawSecondary) : null;
+      if (!/^[6-9]\d{9}$/.test(primary)) {
+        return res.status(400).json({ error: 'Primary contact must be a valid 10-digit Indian mobile number.' });
+      }
+      if (secondary && !/^[6-9]\d{9}$/.test(secondary)) {
+        return res.status(400).json({ error: 'Secondary contact must be a valid 10-digit Indian mobile number.' });
+      }
+      restPatch.contact_number = primary;
+      restPatch.secondary_contact_number = secondary;
+      restPatch.is_demo_contact = primary === '9000000000';
     }
 
     if (
       manualOverride !== undefined ||
       closureReason !== undefined ||
-      specialHolidays !== undefined
+      specialHolidays !== undefined ||
+      restPatch.contact_number !== undefined
     ) {
       const updates = { updated_at: new Date().toISOString() };
       if (['AUTO', 'FORCE_OPEN', 'FORCE_CLOSED'].includes(manualOverride)) {
         updates.manual_override = manualOverride;
+        restPatch.manual_override = manualOverride;
       }
-      if (closureReason !== undefined) updates.closure_reason = closureReason;
+      if (closureReason !== undefined) {
+        updates.closure_reason = closureReason;
+        restPatch.closure_reason = closureReason;
+      }
       if (Array.isArray(specialHolidays)) updates.special_holidays = specialHolidays;
+      if (restPatch.contact_number !== undefined) {
+        updates.contact_number = restPatch.contact_number;
+        updates.secondary_contact_number = restPatch.secondary_contact_number;
+        updates.is_demo_contact = restPatch.is_demo_contact;
+      }
 
       if (restaurantId) {
         const { data: existingSettings } = await supabaseAdmin
@@ -357,18 +450,16 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
             .from('business_settings')
             .upsert({ id: restaurantId, restaurant_id: restaurantId, ...updates }, { onConflict: 'id' });
         }
-
-        const restPatch = {};
-        if (updates.manual_override) restPatch.manual_override = updates.manual_override;
-        if (updates.closure_reason !== undefined) restPatch.closure_reason = updates.closure_reason;
-        if (Object.keys(restPatch).length) {
-          await supabaseAdmin.from('restaurants').update(restPatch).eq('id', restaurantId);
-        }
       } else {
         await supabaseAdmin
           .from('business_settings')
           .upsert({ id: 'default', ...updates }, { onConflict: 'id' });
       }
+    }
+
+    if (restaurantId && Object.keys(restPatch).length > 0) {
+      restPatch.updated_at = new Date().toISOString();
+      await supabaseAdmin.from('restaurants').update(restPatch).eq('id', restaurantId);
     }
 
     let hoursQuery = supabaseAdmin.from('business_hours').select('*').order('day_of_week');

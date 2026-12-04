@@ -54,9 +54,23 @@ export function AdminSettingsPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const [contactRestId, setContactRestId] = useState(
+    () => activeRestaurantParam || restaurants[0]?.id || ''
+  );
+
+  useEffect(() => {
+    if (activeRestaurantParam) {
+      setContactRestId(activeRestaurantParam);
+    } else if (!contactRestId && restaurants[0]?.id) {
+      setContactRestId(restaurants[0].id);
+    }
+  }, [activeRestaurantParam, restaurants]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const effectiveContactRestId = contactRestId || activeRestaurantParam || restaurants[0]?.id || '';
+
   const load = async () => {
-    const contactUrl = activeRestaurantParam
-      ? `/api/admin/settings/contact?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+    const contactUrl = effectiveContactRestId
+      ? `/api/admin/settings/contact?restaurantId=${encodeURIComponent(effectiveContactRestId)}`
       : '/api/admin/settings/contact';
     const [sRes, lRes, cRes, hRes, pRes] = await Promise.all([
       apiRequest('/api/admin/settings/staff'),
@@ -88,7 +102,7 @@ export function AdminSettingsPage() {
 
   useEffect(() => {
     load().catch(() => {});
-  }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [effectiveContactRestId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleToggleBrowserNotif = async () => {
     if (browserNotifEnabled) {
@@ -210,7 +224,7 @@ export function AdminSettingsPage() {
         body: {
           primary: contactPrimary,
           secondary: contactSecondary,
-          ...(activeRestaurantParam ? { restaurantId: activeRestaurantParam } : {}),
+          ...(effectiveContactRestId ? { restaurantId: effectiveContactRestId } : {}),
         },
       });
       setContactPrimary(data.contact.primary);
@@ -358,14 +372,30 @@ export function AdminSettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
             <Phone className="h-5 w-5 text-[#D71920]" aria-hidden="true" />
-            Business Contact Details
+            Business Contact Details (Per Restaurant)
           </h2>
-          <div className="text-xs">
-            <span className="text-[#5C554E] mr-2">Current Preview:</span>
-            <ContactNumberLink
-              number={contactPrimary}
-              isDemoContact={isDemoContact}
-            />
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {restaurants.length > 0 && (
+              <select
+                aria-label="Select restaurant for contact number"
+                value={effectiveContactRestId}
+                onChange={(e) => setContactRestId(e.target.value)}
+                className="rounded-xl border border-[#171717]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#171717]"
+              >
+                {restaurants.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div>
+              <span className="text-[#5C554E] mr-2">Current Preview:</span>
+              <ContactNumberLink
+                number={contactPrimary}
+                isDemoContact={isDemoContact}
+              />
+            </div>
           </div>
         </div>
         <form onSubmit={handleSaveContact} className="grid gap-4 sm:grid-cols-3 items-end">

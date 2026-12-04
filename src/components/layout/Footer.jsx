@@ -6,7 +6,12 @@ import { BrandLogo } from '../common/BrandLogo';
 import { ContactNumberLink } from '../common/ContactNumberLink';
 
 export function Footer() {
-  const { contact } = useStoreStatus();
+  const { restaurant, contact } = useStoreStatus();
+  const pickupAddress = restaurant?.address || BRAND_INFO.pickupLocation;
+  const operatingHoursLabel =
+    restaurant?.openingTime && restaurant?.closingTime
+      ? `${restaurant.openingTime} – ${restaurant.closingTime} IST`
+      : BRAND_INFO.operatingHours;
   return (
     <footer className="bg-[#171717] text-[#F7F0E5] border-t-4 border-[#D71920] pb-20 md:pb-8">
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -75,11 +80,11 @@ export function Footer() {
             <ul className="mt-3 space-y-2.5 text-sm text-[#F7F0E5]/80">
               <li className="flex items-start gap-2.5">
                 <MapPin className="h-4 w-4 text-[#D71920] shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{BRAND_INFO.pickupLocation} (UPI or Cash on Collection)</span>
+                <span>{pickupAddress} (UPI or Cash on Collection)</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <Clock className="h-4 w-4 text-[#E9B84C] shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{BRAND_INFO.operatingHours}</span>
+                <span>{operatingHoursLabel}</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <ContactNumberLink
