@@ -126,6 +126,11 @@ export function AdminOrdersPage() {
   }, [loadOrders]);
 
   const handleSelectClick = (order) => {
+    if (selectedOrder?.order_code === order.order_code) {
+      selectOrder(null);
+      setSearchParams({}, { replace: true });
+      return;
+    }
     selectOrder(order);
     setSearchParams({ order: order.order_code }, { replace: true });
   };
@@ -573,19 +578,71 @@ export function AdminOrdersPage() {
                     )}
                     <Button
                       size="sm"
-                      variant="ghost"
+                      variant={isSelected ? 'primary' : 'ghost'}
                       onClick={() => handleSelectClick(order)}
                     >
-                      View Details
+                      {isSelected ? 'Hide Details' : 'View Details'}
                     </Button>
                   </div>
+
+                  {/* Inline Order Details right inside the clicked card on mobile/tablet */}
+                  {isSelected && (
+                    <div className="lg:hidden mt-4 pt-4 border-t border-[#171717]/10 space-y-4">
+                      <div className="rounded-xl bg-[#F7F0E5] p-3.5 text-xs space-y-1">
+                        <p>
+                          <strong>Customer:</strong> {order.customer_name} ({order.customer_mobile})
+                        </p>
+                        <p>
+                          <strong>Pickup:</strong> {order.pickup_location}
+                        </p>
+                        <p>
+                          <strong>Payment Status:</strong> {order.payment_status} ({order.payment_preference})
+                        </p>
+                      </div>
+
+                      <ul className="divide-y divide-[#171717]/8 text-sm">
+                        {(order.order_items || []).map((item) => (
+                          <li key={item.id} className="py-2 flex justify-between gap-3">
+                            <div>
+                              <span className="font-bold">{item.quantity}×</span>{' '}
+                              {item.product_name_snapshot}
+                              {Array.isArray(item.addons_snapshot) &&
+                                item.addons_snapshot.length > 0 && (
+                                  <p className="text-xs text-[#5C554E]">
+                                    + {item.addons_snapshot.map((a) => a.name).join(', ')}
+                                  </p>
+                                )}
+                            </div>
+                            <span className="font-bold">{formatCurrency(item.line_total)}</span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="border-t border-[#171717]/10 pt-3 flex justify-between font-display text-base font-black">
+                        <span>Total</span>
+                        <span className="text-[#D71920]">{formatCurrency(order.total_amount)}</span>
+                      </div>
+
+                      <a
+                        href={`${getApiBaseUrl()}/api/admin/orders/${order.order_code}/receipt`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block"
+                      >
+                        <Button variant="outline" fullWidth size="sm">
+                          <Download className="h-4 w-4" aria-hidden="true" />
+                          Download Receipt PDF
+                        </Button>
+                      </a>
+                    </div>
+                  )}
                 </Card>
               );
             })
           )}
         </div>
 
-        <div className="lg:col-span-5">
+        <div className="hidden lg:block lg:col-span-5">
           {selectedOrder ? (
             <Card padding="p-6" className="sticky top-20 space-y-5">
               <div className="flex items-center justify-between">
