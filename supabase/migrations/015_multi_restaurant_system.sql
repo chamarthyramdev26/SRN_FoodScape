@@ -115,6 +115,12 @@ BEGIN
   SET ist_order_date = (created_at AT TIME ZONE 'Asia/Kolkata')::DATE
   WHERE ist_order_date IS NULL;
 
+  -- Ensure order_status check constraint allows both RECEIVED and PENDING/COMPLETED/CANCELLED
+  ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_order_status_check;
+  ALTER TABLE public.orders
+    ADD CONSTRAINT orders_order_status_check
+    CHECK (order_status IN ('RECEIVED', 'PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'COMPLETED', 'COLLECTED', 'CANCELLED'));
+
   -- Payments
   ALTER TABLE public.payments
     ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE RESTRICT;
@@ -558,7 +564,7 @@ BEGIN
     COALESCE(NULLIF(trim(v_restaurant.address), ''), 'VIT-AP Main Gate'),
     p_payment_preference,
     'PENDING',
-    'PENDING',
+    'RECEIVED',
     v_subtotal,
     v_discount,
     v_applied_code,
