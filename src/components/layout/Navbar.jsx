@@ -3,6 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import { MapPin, Menu, ShoppingBag, User, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { useRestaurant } from '../../context/RestaurantContext';
 import { useStoreStatus } from '../../hooks/useStoreStatus';
 import { BRAND_INFO } from '../../services/mockData';
 import { BrandLogo } from '../common/BrandLogo';
@@ -20,7 +21,9 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { totalItems } = useCart();
   const { isAuthenticated, customer } = useAuth();
+  const { restaurants } = useRestaurant();
   const { restaurant, businessStatus } = useStoreStatus();
+  const openCount = restaurants.filter((r) => r.businessStatus?.isOpen !== false).length;
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#171717]/10 bg-[#FCF9F4]/95 backdrop-blur-md">
@@ -33,17 +36,23 @@ export function Navbar() {
           </span>
           <span className="text-white/30">|</span>
           <span className="text-[#E9B84C]">UPI or Cash on Collection</span>
-          {businessStatus && (
+          {(restaurants.length > 1 || businessStatus) && (
             <>
               <span className="hidden sm:inline text-white/30">|</span>
               <span
                 className={
-                  businessStatus.isOpen
+                  (restaurants.length > 1 ? openCount > 0 : businessStatus?.isOpen)
                     ? 'hidden sm:inline text-emerald-400 font-bold'
                     : 'hidden sm:inline text-[#E9B84C] font-bold'
                 }
               >
-                {businessStatus.isOpen ? 'Open Now' : `Closed • ${businessStatus.nextOpeningText}`}
+                {restaurants.length > 1
+                  ? openCount > 0
+                    ? `${openCount} of ${restaurants.length} Kitchens Open`
+                    : 'All Kitchens Closed'
+                  : businessStatus?.isOpen
+                  ? 'Open Now'
+                  : `Closed • ${businessStatus?.nextOpeningText}`}
               </span>
             </>
           )}

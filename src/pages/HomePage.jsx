@@ -179,9 +179,11 @@ export function HomePage() {
                 {heroDescription}
               </p>
 
-              {businessStatus && !businessStatus.isOpen && (
+              {(restaurants.length > 0
+                ? restaurants.every((r) => r.businessStatus?.isOpen === false)
+                : businessStatus && !businessStatus.isOpen) && (
                 <div className="rounded-xl border border-[#E9B84C]/40 bg-[#D71920]/20 px-4 py-2.5 text-xs font-semibold text-[#E9B84C]">
-                  Currently Closed • {businessStatus.nextOpeningText} (Browsing available)
+                  Currently Closed • {businessStatus?.nextOpeningText || 'Check kitchen hours below'} (Browsing available)
                 </div>
               )}
 
