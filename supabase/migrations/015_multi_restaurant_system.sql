@@ -71,9 +71,16 @@ DECLARE
 BEGIN
   SELECT id INTO v_default_rest_id
   FROM public.restaurants
-  WHERE is_default = TRUE
-  ORDER BY created_at ASC
+  WHERE is_default = TRUE OR slug = 'srn-foodscape'
+  ORDER BY is_default DESC, created_at ASC
   LIMIT 1;
+
+  IF v_default_rest_id IS NOT NULL THEN
+    UPDATE public.restaurants
+    SET is_default = TRUE
+    WHERE id = v_default_rest_id
+      AND is_default IS DISTINCT FROM TRUE;
+  END IF;
 
   -- Categories & Products
   ALTER TABLE public.categories
@@ -90,10 +97,15 @@ BEGIN
   SET restaurant_id = v_default_rest_id
   WHERE restaurant_id IS NULL;
 
-  -- Orders (ensure daily_sequence and restaurant_id exist)
+  -- Orders (ensure restaurant_id, ist_order_date, daily_sequence, idempotency_key, and prep fields exist)
   ALTER TABLE public.orders
     ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE RESTRICT,
-    ADD COLUMN IF NOT EXISTS daily_sequence INTEGER;
+    ADD COLUMN IF NOT EXISTS ist_order_date DATE,
+    ADD COLUMN IF NOT EXISTS daily_sequence INTEGER,
+    ADD COLUMN IF NOT EXISTS idempotency_key TEXT,
+    ADD COLUMN IF NOT EXISTS calculated_prep_minutes INTEGER,
+    ADD COLUMN IF NOT EXISTS estimated_prep_min_minutes INTEGER,
+    ADD COLUMN IF NOT EXISTS estimated_prep_max_minutes INTEGER;
 
   UPDATE public.orders
   SET restaurant_id = v_default_rest_id
@@ -182,7 +194,9 @@ BEGIN
 
   -- Daily Order Counters (independent per restaurant per IST date)
   ALTER TABLE public.daily_order_counters
-    ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE CASCADE;
+    ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE CASCADE,
+    ADD COLUMN IF NOT EXISTS reset_generation INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
   UPDATE public.daily_order_counters
   SET restaurant_id = v_default_rest_id
