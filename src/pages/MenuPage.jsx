@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { AlertCircle, Search, SlidersHorizontal } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Search, SlidersHorizontal } from 'lucide-react';
 import { EmptyState } from '../components/common/EmptyState';
 import {
   MasalaBowlGraphic,
@@ -10,7 +10,6 @@ import {
 import { Input } from '../components/common/Input';
 import { LoadingState } from '../components/common/LoadingState';
 import { ProductCard } from '../components/common/ProductCard';
-import { RestaurantSwitcher } from '../components/common/RestaurantSwitcher';
 import { SugarcaneSpotlight } from '../components/common/SugarcaneSpotlight';
 import { useRestaurant } from '../context/RestaurantContext';
 import { useMenu } from '../hooks/useMenu';
@@ -18,7 +17,7 @@ import { useMenu } from '../hooks/useMenu';
 export function MenuPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('category') || 'all';
-  const { selectedRestaurant } = useRestaurant();
+  const { restaurants, selectedRestaurant } = useRestaurant();
   const { categories, products, loading, error } = useMenu();
 
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
@@ -84,18 +83,28 @@ export function MenuPage() {
               {selectedRestaurant?.name || 'SRN FOODSCAPE'} • {selectedRestaurant?.address || 'VIT-AP Main Gate'}
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-black text-white mt-1">
-              Explore Our Menu
+              {selectedRestaurant?.name ? `${selectedRestaurant.name} Menu` : 'Explore Our Menu'}
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-[#F7F0E5]/75 max-w-md">
-            Freshly pressed sugarcane juice, street-style masala mixtures, and chilled sodas.
-            Pay via UPI or Cash on collection.
-          </p>
+          <div className="flex flex-col sm:items-end gap-2">
+            {restaurants.length > 1 && (
+              <Link
+                to="/home#restaurants-section"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E9B84C] hover:underline"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Switch Restaurant
+              </Link>
+            )}
+            <p className="text-xs sm:text-sm text-[#F7F0E5]/75 max-w-md sm:text-right">
+              {selectedRestaurant?.description ||
+                'Freshly pressed refreshments, street-style snacks, and chilled sodas. Pay via UPI or Cash on collection.'}
+            </p>
+          </div>
         </div>
       </section>
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-7">
-        <RestaurantSwitcher compact />
         {error && (
           <div
             role="alert"
