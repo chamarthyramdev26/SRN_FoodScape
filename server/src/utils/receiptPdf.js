@@ -8,25 +8,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOGO_PATH = path.resolve(__dirname, '../assets/srn-logo-circle.png');
 
 function drawTableHeader(doc, y) {
-  doc.fillColor('#171717').font('Helvetica-Bold').fontSize(10);
-  doc.text('ITEM & ADD-ONS', 48, y);
-  doc.text('QTY', 330, y, { width: 45, align: 'right' });
-  doc.text('UNIT PRICE', 385, y, { width: 78, align: 'right' });
-  doc.text('TOTAL', 470, y, { width: 77, align: 'right' });
-
-  const lineY = y + 16;
-  doc
-    .moveTo(48, lineY)
-    .lineTo(doc.page.width - 48, lineY)
-    .strokeColor('#171717')
-    .lineWidth(1)
-    .stroke();
-
-  return lineY + 10;
+  const tableWidth = doc.page.width - 96;
+  doc.roundedRect(48, y, tableWidth, 24, 4).fill('#171717');
+  doc.fillColor('#E9B84C').font('Helvetica-Bold').fontSize(8.5);
+  doc.text('ITEM & CUSTOMIZATIONS', 60, y + 8, { width: 255 });
+  doc.text('QTY', 325, y + 8, { width: 42, align: 'right' });
+  doc.text('RATE', 375, y + 8, { width: 78, align: 'right' });
+  doc.text('AMOUNT', 460, y + 8, { width: 75, align: 'right' });
+  return y + 34;
 }
 
 /**
- * Generates a branded restaurant bill PDF receipt buffer
+ * Generates a 5-star luxury restaurant bill PDF receipt buffer
  * from verified database order data.
  */
 export function generateOrderReceiptBuffer(order, items = [], restaurant = null) {
@@ -38,105 +31,131 @@ export function generateOrderReceiptBuffer(order, items = [], restaurant = null)
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
+    const pageWidth = doc.page.width;
+    const contentWidth = pageWidth - 96;
     const brandName = (restaurant?.name || 'SRN FOODSCAPE').toUpperCase();
     const contactLine = restaurant?.contact_number
-      ? `Contact: ${restaurant.contact_number}${restaurant.address ? ` • ${restaurant.address}` : ''}`
-      : 'BIG FLAVOURS. BOLD REFRESHMENT.';
+      ? `Contact: ${restaurant.contact_number}${restaurant.address ? `  •  ${restaurant.address}` : ''}`
+      : 'VIT-AP Main Gate  •  Prepared Fresh to Order';
 
-    // 1. HEADER (Racing Red full-width band)
-    doc.rect(0, 0, doc.page.width, 108).fill('#D71920');
+    // 1. LUXURY OBSIDIAN & GOLD HEADER
+    doc.rect(0, 0, pageWidth, 114).fill('#171717');
+    doc.rect(0, 114, pageWidth, 3).fill('#E9B84C');
+    doc.rect(0, 117, pageWidth, 2).fill('#D71920');
 
     let textX = 48;
     if (fs.existsSync(LOGO_PATH)) {
-      // Preserve circular aspect ratio without stretching/distorting
-      doc.image(LOGO_PATH, 48, 16, { fit: [76, 76] });
+      doc.image(LOGO_PATH, 48, 20, { fit: [74, 74] });
       textX = 136;
     }
 
     doc
       .fillColor('#FFFFFF')
       .font('Helvetica-Bold')
-      .fontSize(22)
-      .text(brandName, textX, 26);
+      .fontSize(20)
+      .text(brandName, textX, 26, { width: 235 });
 
     doc
       .fillColor('#E9B84C')
       .font('Helvetica-Bold')
-      .fontSize(9.5)
-      .text('SNACKS  •  REFRESH  •  NIBBLES', textX, 54);
+      .fontSize(8.5)
+      .text('SNACKS   •   REFRESH   •   NIBBLES', textX, 53);
 
     doc
-      .fillColor('#F7F0E5')
+      .fillColor('#D6CFC4')
       .font('Helvetica')
       .fontSize(8.5)
-      .text(contactLine, textX, 70, { width: 250 });
+      .text(contactLine, textX, 70, { width: 245 });
 
+    // Right-aligned Guest Receipt & Order Code Pill
+    doc
+      .fillColor('#E9B84C')
+      .font('Helvetica-Bold')
+      .fontSize(9)
+      .text('GUEST RECEIPT', pageWidth - 208, 26, {
+        width: 160,
+        align: 'right',
+      });
+
+    doc.roundedRect(pageWidth - 216, 44, 168, 28, 6).fill('#D71920');
     doc
       .fillColor('#FFFFFF')
       .font('Helvetica-Bold')
-      .fontSize(12)
-      .text('ORDER RECEIPT', doc.page.width - 180, 32, {
-        width: 132,
-        align: 'right',
+      .fontSize(10.5)
+      .text(order.order_code, pageWidth - 210, 53, {
+        width: 156,
+        align: 'center',
       });
 
     doc
-      .fillColor('#F7F0E5')
-      .font('Helvetica-Bold')
-      .fontSize(9.5)
-      .text(order.order_code, doc.page.width - 210, 52, {
-        width: 162,
+      .fillColor('#D6CFC4')
+      .font('Helvetica')
+      .fontSize(7.5)
+      .text(`${formatIstDateTime(order.created_at)} IST`, pageWidth - 216, 80, {
+        width: 168,
         align: 'right',
       });
 
-    let y = 128;
+    let y = 138;
 
-    // 2. ORDER INFORMATION (Warm Ivory panel)
-    doc.roundedRect(48, y, doc.page.width - 96, 134, 8).fill('#F7F0E5');
+    // 2. TWO-COLUMN GUEST & COLLECTION DETAILS CARD
+    doc
+      .roundedRect(48, y, contentWidth, 96, 8)
+      .fillAndStroke('#FBF7F0', '#E5DCCB');
 
-    const labelX = 64;
-    const valueX = 185;
-    const paymentStatus = order.payment_status === 'PAID' ? 'PAID' : order.payment_status || 'PENDING';
+    // Subtle vertical divider
+    const midX = 48 + contentWidth / 2;
+    doc
+      .moveTo(midX, y + 14)
+      .lineTo(midX, y + 82)
+      .strokeColor('#E5DCCB')
+      .lineWidth(0.75)
+      .stroke();
 
+    const leftX = 64;
+    const rightX = midX + 16;
+    const paymentStatus =
+      order.payment_status === 'PAID' ? 'PAID' : order.payment_status || 'PENDING';
+
+    // Left column
+    doc.fillColor('#8A8178').font('Helvetica-Bold').fontSize(7.5);
+    doc.text('GUEST NAME & CONTACT', leftX, y + 14);
+    doc.fillColor('#171717').font('Helvetica-Bold').fontSize(10);
+    doc.text(`${order.customer_name}`, leftX, y + 25, { width: 215 });
+    doc.fillColor('#5C554E').font('Helvetica').fontSize(9);
+    doc.text(order.customer_mobile || '', leftX, y + 39);
+
+    doc.fillColor('#8A8178').font('Helvetica-Bold').fontSize(7.5);
+    doc.text('ORDER REFERENCE', leftX, y + 58);
     doc.fillColor('#171717').font('Helvetica-Bold').fontSize(9.5);
-    doc.text('ORDER ID:', labelX, y + 14);
-    doc.font('Helvetica').text(order.order_code, valueX, y + 14);
+    doc.text(order.order_code, leftX, y + 69);
 
-    doc.font('Helvetica-Bold').text('DATE & TIME (IST):', labelX, y + 33);
-    doc.font('Helvetica').text(formatIstDateTime(order.created_at), valueX, y + 33);
+    // Right column
+    doc.fillColor('#8A8178').font('Helvetica-Bold').fontSize(7.5);
+    doc.text('COLLECTION POINT', rightX, y + 14);
+    doc.fillColor('#D71920').font('Helvetica-Bold').fontSize(9.5);
+    doc.text(order.pickup_location || 'VIT-AP Main Gate', rightX, y + 25, { width: 215 });
 
-    doc.font('Helvetica-Bold').text('CUSTOMER:', labelX, y + 52);
-    doc
-      .font('Helvetica')
-      .text(`${order.customer_name} (${order.customer_mobile})`, valueX, y + 52);
-
-    doc.font('Helvetica-Bold').text('PICKUP LOCATION:', labelX, y + 71);
-    doc
-      .font('Helvetica-Bold')
-      .fillColor('#D71920')
-      .text(order.pickup_location || 'VIT-AP Main Gate', valueX, y + 71);
-
-    doc.fillColor('#171717').font('Helvetica-Bold').text('PAYMENT METHOD:', labelX, y + 90);
-    doc
-      .font('Helvetica')
-      .text(`${order.payment_preference} (Payable on Collection)`, valueX, y + 90);
-
-    doc.font('Helvetica-Bold').text('PAYMENT STATUS:', labelX, y + 109);
+    doc.fillColor('#8A8178').font('Helvetica-Bold').fontSize(7.5);
+    doc.text('PAYMENT DETAILS', rightX, y + 52);
+    doc.fillColor('#171717').font('Helvetica').fontSize(9);
+    doc.text(`${order.payment_preference} (Payable on Collection)`, rightX, y + 63);
     doc
       .font('Helvetica-Bold')
+      .fontSize(9)
       .fillColor(paymentStatus === 'PAID' ? '#15803D' : '#D71920')
-      .text(paymentStatus, valueX, y + 109);
+      .text(`Status: ${paymentStatus}`, rightX, y + 76);
 
-    y += 154;
+    y += 116;
 
-    // 3. ITEM TABLE
+    // 3. ITEMIZED BILL TABLE
     y = drawTableHeader(doc, y);
 
     for (const item of items) {
       const addons = Array.isArray(item.addons_snapshot) ? item.addons_snapshot : [];
-      const rowHeight = addons.length > 0 ? 34 : 22;
+      const rowHeight = addons.length > 0 ? 36 : 24;
 
-      if (y + rowHeight > doc.page.height - 130) {
+      if (y + rowHeight > doc.page.height - 155) {
         doc.addPage();
         y = 48;
         y = drawTableHeader(doc, y);
@@ -148,11 +167,11 @@ export function generateOrderReceiptBuffer(order, items = [], restaurant = null)
       const lineTotal = Number(item.line_total ?? unitPrice * qty);
 
       doc.fillColor('#171717').font('Helvetica-Bold').fontSize(9.5);
-      doc.text(name, 48, y, { width: 274 });
-      doc.font('Helvetica').text(String(qty), 330, y, { width: 45, align: 'right' });
-      doc.text(`INR ${unitPrice.toFixed(2)}`, 385, y, { width: 78, align: 'right' });
-      doc.font('Helvetica-Bold').text(`INR ${lineTotal.toFixed(2)}`, 470, y, {
-        width: 77,
+      doc.text(name, 60, y, { width: 255 });
+      doc.font('Helvetica').text(String(qty), 325, y, { width: 42, align: 'right' });
+      doc.text(`INR ${unitPrice.toFixed(2)}`, 375, y, { width: 78, align: 'right' });
+      doc.font('Helvetica-Bold').text(`INR ${lineTotal.toFixed(2)}`, 460, y, {
+        width: 75,
         align: 'right',
       });
 
@@ -165,85 +184,98 @@ export function generateOrderReceiptBuffer(order, items = [], restaurant = null)
         doc
           .fillColor('#5C554E')
           .font('Helvetica')
-          .fontSize(8.5)
-          .text(addonText, 56, y, { width: 266 });
+          .fontSize(8)
+          .text(addonText, 68, y, { width: 247 });
         y += 13;
       }
 
       doc
-        .moveTo(48, y + 2)
-        .lineTo(doc.page.width - 48, y + 2)
-        .strokeColor('#E5E7EB')
+        .moveTo(48, y + 3)
+        .lineTo(pageWidth - 48, y + 3)
+        .strokeColor('#EAE4DA')
         .lineWidth(0.5)
         .stroke();
 
-      y += 8;
+      y += 9;
     }
 
-    // Ensure Total + Footer fit cleanly on the current page
-    if (y + 110 > doc.page.height - 48) {
+    // Ensure Summary & Footer fit cleanly
+    if (y + 150 > doc.page.height - 48) {
       doc.addPage();
       y = 48;
     }
 
-    y += 6;
-    doc
-      .moveTo(48, y)
-      .lineTo(doc.page.width - 48, y)
-      .strokeColor('#D71920')
-      .lineWidth(1.5)
-      .stroke();
-    y += 14;
+    y += 8;
 
-    // 4. TOTAL SECTION (with optional Subtotal & Discount)
+    // 4. LUXURY SUMMARY & TOTAL BOX
     const discountAmount = Number(order.discount_amount || 0);
     const subtotalAmount = Number(order.subtotal ?? order.total_amount ?? 0);
     const finalTotal = Number(order.total_amount ?? subtotalAmount);
+    const boxHeight = discountAmount > 0 ? 78 : 44;
 
+    doc
+      .roundedRect(48, y, contentWidth, boxHeight, 8)
+      .fillAndStroke('#FBF7F0', '#E5DCCB');
+    doc.rect(48, y, contentWidth, 3).fill('#D71920');
+
+    let sumY = y + 14;
     if (discountAmount > 0) {
-      doc.fillColor('#5C554E').font('Helvetica').fontSize(10);
-      doc.text('SUBTOTAL', 48, y);
-      doc.text(`INR ${subtotalAmount.toFixed(2)}`, 380, y, {
-        width: 167,
+      doc.fillColor('#5C554E').font('Helvetica').fontSize(9.5);
+      doc.text('SUBTOTAL', 64, sumY);
+      doc.text(`INR ${subtotalAmount.toFixed(2)}`, 360, sumY, {
+        width: 175,
         align: 'right',
       });
-      y += 16;
+      sumY += 16;
 
-      doc.fillColor('#15803D').font('Helvetica-Bold').fontSize(10);
+      doc.fillColor('#15803D').font('Helvetica-Bold').fontSize(9.5);
       const discountLabel = order.applied_offer_code
         ? `DISCOUNT (${order.applied_offer_code})`
         : 'DISCOUNT';
-      doc.text(discountLabel, 48, y);
-      doc.text(`- INR ${discountAmount.toFixed(2)}`, 380, y, {
-        width: 167,
+      doc.text(discountLabel, 64, sumY);
+      doc.text(`- INR ${discountAmount.toFixed(2)}`, 360, sumY, {
+        width: 175,
         align: 'right',
       });
-      y += 20;
+      sumY += 20;
     }
 
-    doc.fillColor('#171717').font('Helvetica-Bold').fontSize(12.5);
-    doc.text('TOTAL PAYABLE ON COLLECTION', 48, y);
+    doc.fillColor('#171717').font('Helvetica-Bold').fontSize(12);
+    doc.text('TOTAL PAYABLE ON COLLECTION', 64, sumY);
     doc
       .fillColor('#D71920')
       .fontSize(14.5)
-      .text(`INR ${finalTotal.toFixed(2)}`, 380, y - 1, {
-        width: 167,
+      .text(`INR ${finalTotal.toFixed(2)}`, 360, sumY - 2, {
+        width: 175,
         align: 'right',
       });
 
-    y += 32;
+    y += boxHeight + 18;
 
-    // 5. FOOTER INSTRUCTIONS
+    // 5. HOSPITALITY HANDOVER FOOTER CARD
+    doc.roundedRect(48, y, contentWidth, 44, 6).fill('#FBF7F0');
+    doc.rect(48, y, 4, 44).fill('#E9B84C');
+
     doc
-      .fillColor('#5C554E')
-      .font('Helvetica')
+      .fillColor('#171717')
+      .font('Helvetica-Bold')
       .fontSize(9)
       .text(
         'Tell your name and Order ID at VIT-AP Main Gate. Payment is collected via UPI or Cash while receiving your order.',
-        48,
-        y,
-        { width: doc.page.width - 96 }
+        62,
+        y + 10,
+        { width: contentWidth - 26 }
       );
+
+    y += 56;
+    doc
+      .fillColor('#8A8178')
+      .font('Helvetica')
+      .fontSize(8)
+      .text(`Thank you for ordering with ${brandName}  •  Crafted fresh to order`, 48, y, {
+        width: contentWidth,
+        align: 'center',
+      });
 
     doc.end();
   });
