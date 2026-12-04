@@ -497,21 +497,24 @@ export function AdminSettingsPage() {
             />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-12 items-stretch">
-            {[
-              { idx: 0, heading: 'Main Tall Card (Left)', span: 'lg:col-span-6' },
-              { idx: 1, heading: 'Top-Right Card', span: 'lg:col-span-3' },
-              { idx: 2, heading: 'Bottom-Right Card', span: 'lg:col-span-3' },
-            ].map(({ idx, heading, span }) => {
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+            {/* Left Tall Card (col-span-7) */}
+            {(() => {
+              const idx = 0;
+              const heading = 'Main Tall Card (Left)';
               const card = heroForm.cards[idx] || {};
               return (
-                <div
-                  key={idx}
-                  className={`${span} rounded-xl border border-[#171717]/10 bg-[#FCF9F4] p-4 space-y-3`}
-                >
-                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#171717]">
-                    {heading}
-                  </p>
+                <div className="md:col-span-7 rounded-2xl border-2 border-[#D71920]/40 bg-[#FCF9F4] p-4 flex flex-col justify-between space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#D71920]">
+                      {heading}
+                    </p>
+                    {card.badge && (
+                      <span className="rounded-full bg-[#D71920] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                        {card.badge}
+                      </span>
+                    )}
+                  </div>
 
                   <div>
                     <label className="block text-[11px] font-bold text-[#5C554E] mb-1">
@@ -531,36 +534,34 @@ export function AdminSettingsPage() {
                     </select>
                   </div>
 
-                  {idx === 0 && (
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <Input
-                        label="Badge"
-                        value={card.badge || ''}
-                        onChange={(e) =>
-                          setHeroForm((p) => ({
-                            ...p,
-                            cards: p.cards.map((c, i) =>
-                              i === idx ? { ...c, badge: e.target.value } : c
-                            ),
-                          }))
-                        }
-                        placeholder="BEST REFRESHMENT"
-                      />
-                      <Input
-                        label="Subtitle"
-                        value={card.subtitle || ''}
-                        onChange={(e) =>
-                          setHeroForm((p) => ({
-                            ...p,
-                            cards: p.cards.map((c, i) =>
-                              i === idx ? { ...c, subtitle: e.target.value } : c
-                            ),
-                          }))
-                        }
-                        placeholder="Cold-Pressed"
-                      />
-                    </div>
-                  )}
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input
+                      label="Badge"
+                      value={card.badge || ''}
+                      onChange={(e) =>
+                        setHeroForm((p) => ({
+                          ...p,
+                          cards: p.cards.map((c, i) =>
+                            i === idx ? { ...c, badge: e.target.value } : c
+                          ),
+                        }))
+                      }
+                      placeholder="BEST REFRESHMENT"
+                    />
+                    <Input
+                      label="Subtitle"
+                      value={card.subtitle || ''}
+                      onChange={(e) =>
+                        setHeroForm((p) => ({
+                          ...p,
+                          cards: p.cards.map((c, i) =>
+                            i === idx ? { ...c, subtitle: e.target.value } : c
+                          ),
+                        }))
+                      }
+                      placeholder="Cold-Pressed"
+                    />
+                  </div>
 
                   <Input
                     label="Title"
@@ -573,34 +574,18 @@ export function AdminSettingsPage() {
                         ),
                       }))
                     }
-                    placeholder="Food title"
+                    placeholder="Sugarcane Juice • From ₹30"
                   />
 
-                  {idx !== 0 && (
-                    <Input
-                      label="Price Label"
-                      value={card.priceLabel || ''}
-                      onChange={(e) =>
-                        setHeroForm((p) => ({
-                          ...p,
-                          cards: p.cards.map((c, i) =>
-                            i === idx ? { ...c, priceLabel: e.target.value } : c
-                          ),
-                        }))
-                      }
-                      placeholder="₹45"
-                    />
-                  )}
-
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 pt-1">
                     {card.imageUrl && (
                       <img
                         src={card.imageUrl}
                         alt={card.title || heading}
-                        className="h-11 w-11 rounded-lg object-cover border border-[#171717]/10 shrink-0"
+                        className="h-16 w-14 rounded-xl object-cover border border-[#171717]/10 shrink-0"
                       />
                     )}
-                    <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#171717]/15 bg-white px-3 py-2 text-xs font-bold cursor-pointer hover:border-[#D71920]">
+                    <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#171717]/15 bg-white px-3 py-2.5 text-xs font-bold cursor-pointer hover:border-[#D71920]">
                       <ImagePlus className="h-3.5 w-3.5 text-[#D71920]" aria-hidden="true" />
                       <span>
                         {uploadingHeroIdx === idx ? 'Uploading...' : 'Upload Photo'}
@@ -620,7 +605,101 @@ export function AdminSettingsPage() {
                   </div>
                 </div>
               );
-            })}
+            })()}
+
+            {/* Right 2 Stacked Cards (col-span-5, grid-rows-2) */}
+            <div className="md:col-span-5 grid grid-rows-2 gap-4">
+              {[
+                { idx: 1, heading: 'Top-Right Card' },
+                { idx: 2, heading: 'Bottom-Right Card' },
+              ].map(({ idx, heading }) => {
+                const card = heroForm.cards[idx] || {};
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-[#171717]/10 bg-[#FCF9F4] p-4 space-y-2.5"
+                  >
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#171717]">
+                      {heading}
+                    </p>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5C554E] mb-1">
+                        Quick-Fill from Menu Product
+                      </label>
+                      <select
+                        value={card.productId || ''}
+                        onChange={(e) => applyProductToHeroCard(idx, e.target.value)}
+                        className="w-full rounded-xl border border-[#171717]/15 bg-white px-2.5 py-2 text-xs font-semibold"
+                      >
+                        <option value="">-- Custom / Manual --</option>
+                        {heroProducts.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} (₹{p.price})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        label="Title"
+                        value={card.title || ''}
+                        onChange={(e) =>
+                          setHeroForm((p) => ({
+                            ...p,
+                            cards: p.cards.map((c, i) =>
+                              i === idx ? { ...c, title: e.target.value } : c
+                            ),
+                          }))
+                        }
+                        placeholder="Food title"
+                      />
+                      <Input
+                        label="Price Label"
+                        value={card.priceLabel || ''}
+                        onChange={(e) =>
+                          setHeroForm((p) => ({
+                            ...p,
+                            cards: p.cards.map((c, i) =>
+                              i === idx ? { ...c, priceLabel: e.target.value } : c
+                            ),
+                          }))
+                        }
+                        placeholder="₹45"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      {card.imageUrl && (
+                        <img
+                          src={card.imageUrl}
+                          alt={card.title || heading}
+                          className="h-11 w-11 rounded-lg object-cover border border-[#171717]/10 shrink-0"
+                        />
+                      )}
+                      <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#171717]/15 bg-white px-3 py-2 text-xs font-bold cursor-pointer hover:border-[#D71920]">
+                        <ImagePlus className="h-3.5 w-3.5 text-[#D71920]" aria-hidden="true" />
+                        <span>
+                          {uploadingHeroIdx === idx ? 'Uploading...' : 'Upload Photo'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingHeroIdx === idx}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleHeroImageUpload(idx, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <Button type="submit" disabled={savingHero}>
