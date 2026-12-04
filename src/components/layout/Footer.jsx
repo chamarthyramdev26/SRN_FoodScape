@@ -1,13 +1,15 @@
 import { Link } from 'react-router-dom';
 import { Clock, MapPin } from 'lucide-react';
+import { useRestaurant } from '../../context/RestaurantContext';
 import { useStoreStatus } from '../../hooks/useStoreStatus';
 import { BRAND_INFO } from '../../services/mockData';
 import { BrandLogo } from '../common/BrandLogo';
 import { ContactNumberLink } from '../common/ContactNumberLink';
 
 export function Footer() {
+  const { restaurants } = useRestaurant();
   const { restaurant, contact } = useStoreStatus();
-  const pickupAddress = restaurant?.address || BRAND_INFO.pickupLocation;
+  const pickupAddress = BRAND_INFO.pickupLocation;
   const operatingHoursLabel =
     restaurant?.openingTime && restaurant?.closingTime
       ? `${restaurant.openingTime} – ${restaurant.closingTime} IST`
@@ -86,13 +88,26 @@ export function Footer() {
                 <Clock className="h-4 w-4 text-[#E9B84C] shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{operatingHoursLabel}</span>
               </li>
-              <li className="flex items-start gap-2.5">
-                <ContactNumberLink
-                  number={contact.primary}
-                  isDemoContact={contact.isDemoContact}
-                  dark
-                />
-              </li>
+              {restaurants && restaurants.length > 0 ? (
+                restaurants.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-[#E9B84C]">{r.name}:</span>
+                    <ContactNumberLink
+                      number={r.contactNumber || contact.primary}
+                      isDemoContact={r.isDemoContact ?? contact.isDemoContact}
+                      dark
+                    />
+                  </li>
+                ))
+              ) : (
+                <li className="flex items-start gap-2.5">
+                  <ContactNumberLink
+                    number={contact.primary}
+                    isDemoContact={contact.isDemoContact}
+                    dark
+                  />
+                </li>
+              )}
             </ul>
           </div>
         </div>

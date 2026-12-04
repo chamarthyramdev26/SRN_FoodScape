@@ -121,7 +121,13 @@ export function ProductCard({ item, index = 0 }) {
               <Button
                 size="sm"
                 disabled={item.isAvailable === false}
-                onClick={() => addItem(item, 1, [])}
+                onClick={async () => {
+                  try {
+                    await addItem(item, 1, []);
+                  } catch (err) {
+                    window.alert(err?.message || 'Could not add item to cart');
+                  }
+                }}
                 aria-label={`Add ${item.name} to cart`}
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />

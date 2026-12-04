@@ -96,6 +96,14 @@ export function HomePage() {
   const heroCard1 = heroConfig?.cards?.[1] || {};
   const heroCard2 = heroConfig?.cards?.[2] || {};
 
+  const topBadge1 = heroConfig?.topBadge1?.trim() || BRAND_INFO.acronymMeaning;
+  const topBadge2 = heroConfig?.topBadge2?.trim() || 'Estimated Prep: 10–15 mins';
+  const headlineLine1 = heroConfig?.headlineLine1?.trim() || 'BIG FLAVOURS.';
+  const headlineLine2 = heroConfig?.headlineLine2?.trim() || 'BOLD REFRESHMENT.';
+  const heroDescription =
+    heroConfig?.heroDescription?.trim() ||
+    `Freshly pressed refreshments, street-style snacks and bold flavours, prepared fresh for collection at ${BRAND_INFO.pickupLocation}.`;
+  const exploreButtonText = heroConfig?.exploreButtonText?.trim() || 'Explore Restaurants';
   const ctaText = heroConfig?.ctaText?.trim() || 'Order Sugarcane • ₹30';
   const ctaLink = heroConfig?.ctaLink?.trim() || '/menu?category=sugarcane-juice';
 
@@ -154,23 +162,21 @@ export function HomePage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="gold">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  {BRAND_INFO.acronymMeaning}
+                  {topBadge1}
                 </Badge>
                 <Badge tone="ivory" className="!bg-white/10 !text-white !border-white/20">
                   <Clock className="h-3.5 w-3.5 text-[#E9B84C]" aria-hidden="true" />
-                  Estimated Prep: 10–15 mins
+                  {topBadge2}
                 </Badge>
               </div>
 
               <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.02]">
-                BIG FLAVOURS.
-                <span className="block text-[#E9B84C]">BOLD REFRESHMENT.</span>
+                {headlineLine1}
+                <span className="block text-[#E9B84C]">{headlineLine2}</span>
               </h1>
 
               <p className="max-w-lg text-sm sm:text-base text-[#F7F0E5]/80 leading-relaxed">
-                Freshly pressed refreshments, street-style snacks and bold flavours,
-                prepared fresh for collection at{' '}
-                <strong className="text-white">{BRAND_INFO.pickupLocation}</strong>.
+                {heroDescription}
               </p>
 
               {businessStatus && !businessStatus.isOpen && (
@@ -182,7 +188,7 @@ export function HomePage() {
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button size="lg" variant="primary" onClick={handleExploreRestaurants}>
                   <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
-                  Explore Restaurants
+                  {exploreButtonText}
                   <ArrowRight className="h-5 w-5" aria-hidden="true" />
                 </Button>
                 <Link to={ctaLink}>

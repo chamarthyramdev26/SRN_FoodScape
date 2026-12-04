@@ -77,17 +77,38 @@ export function CartProvider({ children }) {
     }
 
     if (isAuthenticated) {
-      const data = await apiRequest('/api/cart/items', {
-        method: 'POST',
-        body: {
-          productId: product.id,
-          quantity,
-          selectedAddonIds,
-          replaceCart,
-        },
-      });
-      setItems(data.items || []);
-      return;
+      try {
+        const data = await apiRequest('/api/cart/items', {
+          method: 'POST',
+          body: {
+            productId: product.id,
+            quantity,
+            selectedAddonIds,
+            replaceCart,
+          },
+        });
+        setItems(data.items || []);
+        return;
+      } catch (err) {
+        if (err.status === 409 && err.data?.code === 'RESTAURANT_CONFLICT' && !replaceCart) {
+          const ok = window.confirm(
+            'Your cart contains items from another restaurant. Clear your current cart and add this item instead?'
+          );
+          if (!ok) return;
+          const retryData = await apiRequest('/api/cart/items', {
+            method: 'POST',
+            body: {
+              productId: product.id,
+              quantity,
+              selectedAddonIds,
+              replaceCart: true,
+            },
+          });
+          setItems(retryData.items || []);
+          return;
+        }
+        throw err;
+      }
     }
 
     const addonKey = [...selectedAddonIds].sort().join(',');

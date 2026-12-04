@@ -1061,6 +1061,15 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   router.put('/settings/hero', auth, managerOrOwner, async (req, res) => {
     const body = req.body?.heroConfig || req.body || {};
     const heroConfig = {
+      topBadge1: String(body.topBadge1 || 'Snacks • Refresh • Nibbles').trim(),
+      topBadge2: String(body.topBadge2 || 'Estimated Prep: 10–15 mins').trim(),
+      headlineLine1: String(body.headlineLine1 || 'BIG FLAVOURS.').trim(),
+      headlineLine2: String(body.headlineLine2 || 'BOLD REFRESHMENT.').trim(),
+      heroDescription: String(
+        body.heroDescription ||
+          'Freshly pressed refreshments, street-style snacks and bold flavours, prepared fresh for collection at VIT-AP Main Gate.'
+      ).trim(),
+      exploreButtonText: String(body.exploreButtonText || 'Explore Restaurants').trim(),
       ctaText: String(body.ctaText || 'Order Sugarcane • ₹30').trim(),
       ctaLink: String(body.ctaLink || '/menu?category=sugarcane-juice').trim(),
       cards: Array.isArray(body.cards)

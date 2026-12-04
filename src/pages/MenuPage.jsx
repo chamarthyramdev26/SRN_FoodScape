@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { AlertCircle, Search, SlidersHorizontal } from 'lucide-react';
@@ -25,6 +25,12 @@ export function MenuPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [vegOnly, setVegOnly] = useState(false);
   const [sortBy, setSortBy] = useState('featured');
+
+  useEffect(() => {
+    if (!searchParams.get('category')) {
+      setSelectedCategory('all');
+    }
+  }, [selectedRestaurant?.id, searchParams]);
 
   const handleCategoryChange = (slug) => {
     setSelectedCategory(slug);

@@ -41,6 +41,13 @@ export function AdminSettingsPage() {
   const [editRestaurantIds, setEditRestaurantIds] = useState([]);
   const [heroProducts, setHeroProducts] = useState([]);
   const [heroForm, setHeroForm] = useState({
+    topBadge1: 'Snacks • Refresh • Nibbles',
+    topBadge2: 'Estimated Prep: 10–15 mins',
+    headlineLine1: 'BIG FLAVOURS.',
+    headlineLine2: 'BOLD REFRESHMENT.',
+    heroDescription:
+      'Freshly pressed refreshments, street-style snacks and bold flavours, prepared fresh for collection at VIT-AP Main Gate.',
+    exploreButtonText: 'Explore Restaurants',
     ctaText: 'Order Sugarcane • ₹30',
     ctaLink: '/menu?category=sugarcane-juice',
     cards: [
@@ -90,6 +97,12 @@ export function AdminSettingsPage() {
     if (hRes?.heroConfig) {
       const hc = hRes.heroConfig;
       setHeroForm((prev) => ({
+        topBadge1: hc.topBadge1 || prev.topBadge1,
+        topBadge2: hc.topBadge2 || prev.topBadge2,
+        headlineLine1: hc.headlineLine1 || prev.headlineLine1,
+        headlineLine2: hc.headlineLine2 || prev.headlineLine2,
+        heroDescription: hc.heroDescription || prev.heroDescription,
+        exploreButtonText: hc.exploreButtonText || prev.exploreButtonText,
         ctaText: hc.ctaText || prev.ctaText,
         ctaLink: hc.ctaLink || prev.ctaLink,
         cards: [0, 1, 2].map((idx) => ({
@@ -435,6 +448,41 @@ export function AdminSettingsPage() {
         <form onSubmit={handleSaveHero} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
+              label="Top Gold Badge"
+              value={heroForm.topBadge1}
+              onChange={(e) => setHeroForm((p) => ({ ...p, topBadge1: e.target.value }))}
+            />
+            <Input
+              label="Prep Time Badge"
+              value={heroForm.topBadge2}
+              onChange={(e) => setHeroForm((p) => ({ ...p, topBadge2: e.target.value }))}
+            />
+            <Input
+              label="Headline Line 1 (White)"
+              value={heroForm.headlineLine1}
+              onChange={(e) => setHeroForm((p) => ({ ...p, headlineLine1: e.target.value }))}
+            />
+            <Input
+              label="Headline Line 2 (Gold)"
+              value={heroForm.headlineLine2}
+              onChange={(e) => setHeroForm((p) => ({ ...p, headlineLine2: e.target.value }))}
+            />
+          </div>
+
+          <Input
+            label="Hero Description"
+            value={heroForm.heroDescription}
+            onChange={(e) => setHeroForm((p) => ({ ...p, heroDescription: e.target.value }))}
+          />
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Input
+              label="Red Button Text"
+              value={heroForm.exploreButtonText}
+              onChange={(e) => setHeroForm((p) => ({ ...p, exploreButtonText: e.target.value }))}
+              required
+            />
+            <Input
               label="Yellow CTA Button Text"
               value={heroForm.ctaText}
               onChange={(e) => setHeroForm((p) => ({ ...p, ctaText: e.target.value }))}
@@ -449,17 +497,17 @@ export function AdminSettingsPage() {
             />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-12 items-stretch">
             {[
-              { idx: 0, heading: 'Main Tall Card (Left)' },
-              { idx: 1, heading: 'Top-Right Card' },
-              { idx: 2, heading: 'Bottom-Right Card' },
-            ].map(({ idx, heading }) => {
+              { idx: 0, heading: 'Main Tall Card (Left)', span: 'lg:col-span-6' },
+              { idx: 1, heading: 'Top-Right Card', span: 'lg:col-span-3' },
+              { idx: 2, heading: 'Bottom-Right Card', span: 'lg:col-span-3' },
+            ].map(({ idx, heading, span }) => {
               const card = heroForm.cards[idx] || {};
               return (
                 <div
                   key={idx}
-                  className="rounded-xl border border-[#171717]/10 bg-[#FCF9F4] p-4 space-y-3"
+                  className={`${span} rounded-xl border border-[#171717]/10 bg-[#FCF9F4] p-4 space-y-3`}
                 >
                   <p className="text-xs font-extrabold uppercase tracking-wider text-[#171717]">
                     {heading}
