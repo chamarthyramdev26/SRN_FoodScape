@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Edit3, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Edit3, Plus, Store, Trash2, Upload, X } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
@@ -13,6 +13,9 @@ const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 export function AdminCategoriesPage() {
   const { activeRestaurantParam, restaurants } = useAdminAuth();
+  const [targetRestId, setTargetRestId] = useState(
+    () => activeRestaurantParam || restaurants[0]?.id || ''
+  );
   const [categories, setCategories] = useState([]);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -31,11 +34,19 @@ export function AdminCategoriesPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const load = async () => {
+  useEffect(() => {
+    if (activeRestaurantParam) {
+      setTargetRestId(activeRestaurantParam);
+    } else if (!targetRestId && restaurants[0]?.id) {
+      setTargetRestId(restaurants[0].id);
+    }
+  }, [activeRestaurantParam, restaurants]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const effectiveRestId = targetRestId || activeRestaurantParam || restaurants[0]?.id || '';
+
+  const load = async (restId = effectiveRestId) => {
     try {
-      const rq = activeRestaurantParam
-        ? `?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
-        : '';
+      const rq = restId ? `?restaurantId=${encodeURIComponent(restId)}` : '';
       const data = await apiRequest(`/api/admin/categories${rq}`);
       setCategories(data.categories || []);
     } catch (err) {
@@ -44,8 +55,9 @@ export function AdminCategoriesPage() {
   };
 
   useEffect(() => {
-    load();
-  }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!effectiveRestId && restaurants.length > 0) return;
+    load(effectiveRestId);
+  }, [effectiveRestId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!newImageFile) {
@@ -123,11 +135,7 @@ export function AdminCategoriesPage() {
           slug: slug.trim() || name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
           description: description.trim(),
           sortOrder: categories.length + 1,
-          ...(activeRestaurantParam
-            ? { restaurantId: activeRestaurantParam }
-            : restaurants[0]?.id
-            ? { restaurantId: restaurants[0].id }
-            : {}),
+          ...(effectiveRestId ? { restaurantId: effectiveRestId } : {}),
         },
       });
       const createdId = res?.category?.id;
@@ -214,6 +222,29 @@ export function AdminCategoriesPage() {
         title="Category Management"
         subtitle="Create, edit, reorder, activate/deactivate categories, and upload category photos."
       />
+
+      {restaurants.length > 0 && (
+        <Card padding="p-4" className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Store className="h-4 w-4 text-[#D71920]" aria-hidden="true" />
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#171717]">
+              Showing Categories For:
+            </span>
+          </div>
+          <select
+            aria-label="Select restaurant to view categories"
+            value={effectiveRestId}
+            onChange={(e) => setTargetRestId(e.target.value)}
+            className="rounded-xl border border-[#171717]/15 bg-white px-3.5 py-2 text-sm font-bold text-[#171717]"
+          >
+            {restaurants.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </Card>
+      )}
 
       {error && (
         <div className="rounded-xl bg-[#FDE8E9] border border-[#D71920]/30 p-3 text-xs font-semibold text-[#D71920]">
