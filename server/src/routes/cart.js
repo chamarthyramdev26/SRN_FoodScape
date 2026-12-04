@@ -37,7 +37,7 @@ async function hydrateCart(supabaseAdmin, cartId) {
   const { data: rows, error } = await supabaseAdmin
     .from('cart_items')
     .select(
-      'id, product_id, quantity, selected_addon_ids, addon_signature, products(id, sku, restaurant_id, name, price, is_veg, is_available, prep_time_mins, palette, addons)'
+      'id, product_id, quantity, selected_addon_ids, addon_signature, products(id, sku, restaurant_id, name, price, is_veg, is_available, prep_time_mins, image_path, palette, addons)'
     )
     .eq('cart_id', cartId)
     .order('created_at', { ascending: true });
@@ -73,6 +73,10 @@ async function hydrateCart(supabaseAdmin, cartId) {
     totalItems += row.quantity;
     estimatedPrepMins = Math.max(estimatedPrepMins, product.prep_time_mins || 10);
 
+    const imageUrl = product.image_path
+      ? supabaseAdmin.storage.from('product-images').getPublicUrl(product.image_path)?.data?.publicUrl || null
+      : null;
+
     items.push({
       id: row.id,
       cartItemId: `${product.id}__${row.addon_signature}`,
@@ -86,6 +90,7 @@ async function hydrateCart(supabaseAdmin, cartId) {
       lineTotal,
       quantity: row.quantity,
       selectedAddons,
+      imageUrl,
       palette: product.palette,
       prepTime: product.prep_time_mins,
     });
