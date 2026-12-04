@@ -8,6 +8,7 @@ export function useStoreStatus(explicitRestaurantId = null) {
 
   const [restaurant, setRestaurant] = useState(null);
   const [businessStatus, setBusinessStatus] = useState(null);
+  const [heroConfig, setHeroConfig] = useState(null);
   const [offers, setOffers] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [contact, setContact] = useState({
@@ -25,6 +26,7 @@ export function useStoreStatus(explicitRestaurantId = null) {
         if (!active) return;
         setRestaurant(data.restaurant || null);
         setBusinessStatus(data.businessStatus || null);
+        setHeroConfig(data.heroConfig || null);
         setOffers(data.offers || []);
         setAnnouncements(data.announcements || []);
         if (data.contact) {
@@ -40,5 +42,5 @@ export function useStoreStatus(explicitRestaurantId = null) {
     };
   }, [restaurantId]);
 
-  return { restaurant, businessStatus, offers, announcements, contact, loading };
+  return { restaurant, businessStatus, heroConfig, offers, announcements, contact, loading };
 }

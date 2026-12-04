@@ -141,6 +141,7 @@ export function createStorefrontRouter({ supabaseAdmin }) {
         { data: hours },
         { data: restSettings },
         { data: defaultSettings },
+        { data: heroRow },
         { data: offers },
         { data: announcements },
       ] = await Promise.all([
@@ -149,11 +150,18 @@ export function createStorefrontRouter({ supabaseAdmin }) {
           ? supabaseAdmin.from('business_settings').select('*').eq('restaurant_id', restaurantId).maybeSingle()
           : Promise.resolve({ data: null }),
         supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
+        supabaseAdmin.from('business_settings').select('special_holidays').eq('id', 'hero_config').maybeSingle(),
         offersQuery,
         announcementsQuery,
       ]);
 
       const settings = restSettings || defaultSettings || null;
+      const heroConfig =
+        heroRow?.special_holidays &&
+        typeof heroRow.special_holidays === 'object' &&
+        !Array.isArray(heroRow.special_holidays)
+          ? heroRow.special_holidays
+          : null;
 
       const nowMs = Date.now();
       const activeOffers = (offers || []).filter(
@@ -170,6 +178,7 @@ export function createStorefrontRouter({ supabaseAdmin }) {
       return res.json({
         restaurant: formattedRestaurant,
         businessStatus: formattedRestaurant?.businessStatus || evaluateBusinessStatus(hours || [], settings),
+        heroConfig,
         offers: activeOffers,
         announcements: activeAnnouncements,
         contact: {

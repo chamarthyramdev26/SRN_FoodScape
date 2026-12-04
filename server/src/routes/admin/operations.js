@@ -1,5 +1,6 @@
 import argon2 from 'argon2';
 import { Router } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import {
   canAdminAccessRestaurant,
@@ -39,6 +40,10 @@ const announcementSchema = z.object({
 export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   const router = Router();
   const auth = requireAdminAuth(supabaseAdmin, jwtSecret);
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+  });
   // Every authenticated Admin has full access to their assigned restaurants
   const managerOrOwner = (_req, _res, next) => next();
 
@@ -942,6 +947,96 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
         istCreatedAt: formatIstDateTime(l.created_at),
       })),
     });
+  });
+
+  // --- 8b. HOMEPAGE HERO SPOTLIGHT CONFIG (Daily Famous Food CTA & 3 Hero Images) ---
+  router.get('/settings/hero', auth, async (_req, res) => {
+    const { data } = await supabaseAdmin
+      .from('business_settings')
+      .select('special_holidays')
+      .eq('id', 'hero_config')
+      .maybeSingle();
+
+    const heroConfig =
+      data?.special_holidays &&
+      typeof data.special_holidays === 'object' &&
+      !Array.isArray(data.special_holidays)
+        ? data.special_holidays
+        : null;
+
+    return res.json({ heroConfig });
+  });
+
+  router.put('/settings/hero', auth, managerOrOwner, async (req, res) => {
+    const body = req.body?.heroConfig || req.body || {};
+    const heroConfig = {
+      ctaText: String(body.ctaText || 'Order Sugarcane • ₹30').trim(),
+      ctaLink: String(body.ctaLink || '/menu?category=sugarcane-juice').trim(),
+      cards: Array.isArray(body.cards)
+        ? body.cards.slice(0, 3).map((c) => ({
+            badge: String(c?.badge || '').trim(),
+            subtitle: String(c?.subtitle || '').trim(),
+            title: String(c?.title || '').trim(),
+            priceLabel: String(c?.priceLabel || '').trim(),
+            imageUrl: String(c?.imageUrl || '').trim(),
+            link: String(c?.link || '').trim(),
+            productId: String(c?.productId || '').trim(),
+          }))
+        : [],
+    };
+
+    const { error } = await supabaseAdmin
+      .from('business_settings')
+      .upsert(
+        {
+          id: 'hero_config',
+          restaurant_id: null,
+          special_holidays: heroConfig,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+
+    if (error) {
+      return res.status(500).json({ error: error.message || 'Failed to save hero configuration' });
+    }
+
+    await recordAuditLog(supabaseAdmin, req.admin, 'HERO_CONFIG_UPDATED', 'business_settings', 'hero_config', {
+      ctaText: heroConfig.ctaText,
+    });
+
+    return res.json({ heroConfig });
+  });
+
+  router.post('/settings/hero/image', auth, managerOrOwner, upload.single('image'), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: 'Image file is required' });
+      }
+      const ext = req.file.mimetype.split('/')[1] || 'png';
+      const filePath = `hero/hero-${Date.now()}.${ext}`;
+      const { error: uploadErr } = await supabaseAdmin.storage
+        .from('product-images')
+        .upload(filePath, req.file.buffer, {
+          contentType: req.file.mimetype,
+          upsert: true,
+        });
+
+      if (uploadErr) {
+        return res.status(500).json({ error: uploadErr.message || 'Hero image upload failed' });
+      }
+
+      const { data: urlData } = supabaseAdmin.storage
+        .from('product-images')
+        .getPublicUrl(filePath);
+
+      return res.status(201).json({
+        imagePath: filePath,
+        imageUrl: urlData?.publicUrl || null,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'Hero image upload failed' });
+    }
   });
 
   const createAdminSchema = z.object({

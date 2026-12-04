@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, KeyRound, Pencil, Phone, Shield, Trash2, UserPlus } from 'lucide-react';
+import { Bell, ImagePlus, KeyRound, Pencil, Phone, Shield, Sparkles, Trash2, UserPlus } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
@@ -39,6 +39,18 @@ export function AdminSettingsPage() {
   const [editEmail, setEditEmail] = useState('');
   const [editMobile, setEditMobile] = useState('');
   const [editRestaurantIds, setEditRestaurantIds] = useState([]);
+  const [heroProducts, setHeroProducts] = useState([]);
+  const [heroForm, setHeroForm] = useState({
+    ctaText: 'Order Sugarcane • ₹30',
+    ctaLink: '/menu?category=sugarcane-juice',
+    cards: [
+      { badge: 'BEST REFRESHMENT', subtitle: 'Cold-Pressed', title: 'Sugarcane Juice • From ₹30', priceLabel: '', imageUrl: '', link: '/menu?category=sugarcane-juice', productId: '' },
+      { badge: '', subtitle: '', title: 'Tomato Masala', priceLabel: '₹45', imageUrl: '', link: '', productId: '' },
+      { badge: '', subtitle: '', title: 'Suganda Soda', priceLabel: '₹30', imageUrl: '', link: '', productId: '' },
+    ],
+  });
+  const [savingHero, setSavingHero] = useState(false);
+  const [uploadingHeroIdx, setUploadingHeroIdx] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -46,17 +58,31 @@ export function AdminSettingsPage() {
     const contactUrl = activeRestaurantParam
       ? `/api/admin/settings/contact?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
       : '/api/admin/settings/contact';
-    const [sRes, lRes, cRes] = await Promise.all([
+    const [sRes, lRes, cRes, hRes, pRes] = await Promise.all([
       apiRequest('/api/admin/settings/staff'),
       apiRequest('/api/admin/settings/audit-logs'),
       apiRequest(contactUrl),
+      apiRequest('/api/admin/settings/hero').catch(() => ({ heroConfig: null })),
+      apiRequest('/api/admin/products').catch(() => ({ products: [] })),
     ]);
     setStaff(sRes.staff || []);
     setLogs(lRes.logs || []);
+    setHeroProducts(pRes.products || []);
     if (cRes?.contact) {
       setContactPrimary(cRes.contact.primary || '9000000000');
       setContactSecondary(cRes.contact.secondary || '');
       setIsDemoContact(Boolean(cRes.contact.isDemoContact));
+    }
+    if (hRes?.heroConfig) {
+      const hc = hRes.heroConfig;
+      setHeroForm((prev) => ({
+        ctaText: hc.ctaText || prev.ctaText,
+        ctaLink: hc.ctaLink || prev.ctaLink,
+        cards: [0, 1, 2].map((idx) => ({
+          ...prev.cards[idx],
+          ...(hc.cards?.[idx] || {}),
+        })),
+      }));
     }
   };
 
@@ -100,6 +126,78 @@ export function AdminSettingsPage() {
     const next = !soundEnabled;
     localStorage.setItem('srn_admin_notif_sound', next ? 'true' : 'false');
     setSoundEnabled(next);
+  };
+
+  const handleSaveHero = async (e) => {
+    e.preventDefault();
+    setMessage('');
+    setError('');
+    setSavingHero(true);
+    try {
+      await apiRequest('/api/admin/settings/hero', {
+        method: 'PUT',
+        body: heroForm,
+      });
+      setMessage('Homepage hero spotlight updated and live on customer storefront.');
+    } catch (err) {
+      setError(err.message || 'Failed to save homepage hero spotlight');
+    } finally {
+      setSavingHero(false);
+    }
+  };
+
+  const handleHeroImageUpload = async (cardIndex, file) => {
+    if (!file) return;
+    setMessage('');
+    setError('');
+    setUploadingHeroIdx(cardIndex);
+    try {
+      const fd = new FormData();
+      fd.append('image', file);
+      const res = await apiRequest('/api/admin/settings/hero/image', {
+        method: 'POST',
+        body: fd,
+      });
+      if (res?.imageUrl) {
+        setHeroForm((prev) => ({
+          ...prev,
+          cards: prev.cards.map((c, idx) =>
+            idx === cardIndex ? { ...c, imageUrl: res.imageUrl } : c
+          ),
+        }));
+      }
+      setMessage('Hero spotlight photo uploaded. Click "Save Hero Spotlight" to publish.');
+    } catch (err) {
+      setError(err.message || 'Failed to upload hero photo');
+    } finally {
+      setUploadingHeroIdx(null);
+    }
+  };
+
+  const applyProductToHeroCard = (cardIndex, productId) => {
+    const prod = heroProducts.find((p) => p.id === productId);
+    if (!prod) {
+      setHeroForm((prev) => ({
+        ...prev,
+        cards: prev.cards.map((c, idx) => (idx === cardIndex ? { ...c, productId: '' } : c)),
+      }));
+      return;
+    }
+    setHeroForm((prev) => ({
+      ...prev,
+      cards: prev.cards.map((c, idx) =>
+        idx === cardIndex
+          ? {
+              ...c,
+              productId: prod.id,
+              title: cardIndex === 0 ? `${prod.name} • From ₹${prod.price}` : prod.name,
+              priceLabel: `₹${prod.price}`,
+              imageUrl: prod.imageUrl || c.imageUrl,
+              link: `/menu/${prod.id}`,
+            }
+          : c
+      ),
+    }));
   };
 
   const handleSaveContact = async (e) => {
@@ -288,6 +386,167 @@ export function AdminSettingsPage() {
           />
           <Button type="submit">
             Save Changes
+          </Button>
+        </form>
+      </Card>
+
+      {/* Homepage Hero Spotlight (Daily Famous Food CTA & Images) */}
+      <Card padding="p-6" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-[#D71920]" aria-hidden="true" />
+            Homepage Opening Spotlight (Daily Famous Food)
+          </h2>
+          <p className="text-xs text-[#5C554E]">
+            Customize the yellow CTA button and 3 featured food cards on the main homepage.
+          </p>
+        </div>
+
+        <form onSubmit={handleSaveHero} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label="Yellow CTA Button Text"
+              value={heroForm.ctaText}
+              onChange={(e) => setHeroForm((p) => ({ ...p, ctaText: e.target.value }))}
+              placeholder="e.g. Order Sugarcane • ₹30"
+              required
+            />
+            <Input
+              label="Yellow CTA Link"
+              value={heroForm.ctaLink}
+              onChange={(e) => setHeroForm((p) => ({ ...p, ctaLink: e.target.value }))}
+              placeholder="/menu?category=sugarcane-juice"
+            />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            {[
+              { idx: 0, heading: 'Main Tall Card (Left)' },
+              { idx: 1, heading: 'Top-Right Card' },
+              { idx: 2, heading: 'Bottom-Right Card' },
+            ].map(({ idx, heading }) => {
+              const card = heroForm.cards[idx] || {};
+              return (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-[#171717]/10 bg-[#FCF9F4] p-4 space-y-3"
+                >
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#171717]">
+                    {heading}
+                  </p>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#5C554E] mb-1">
+                      Quick-Fill from Menu Product
+                    </label>
+                    <select
+                      value={card.productId || ''}
+                      onChange={(e) => applyProductToHeroCard(idx, e.target.value)}
+                      className="w-full rounded-xl border border-[#171717]/15 bg-white px-2.5 py-2 text-xs font-semibold"
+                    >
+                      <option value="">-- Custom / Manual --</option>
+                      {heroProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (₹{p.price})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {idx === 0 && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        label="Badge"
+                        value={card.badge || ''}
+                        onChange={(e) =>
+                          setHeroForm((p) => ({
+                            ...p,
+                            cards: p.cards.map((c, i) =>
+                              i === idx ? { ...c, badge: e.target.value } : c
+                            ),
+                          }))
+                        }
+                        placeholder="BEST REFRESHMENT"
+                      />
+                      <Input
+                        label="Subtitle"
+                        value={card.subtitle || ''}
+                        onChange={(e) =>
+                          setHeroForm((p) => ({
+                            ...p,
+                            cards: p.cards.map((c, i) =>
+                              i === idx ? { ...c, subtitle: e.target.value } : c
+                            ),
+                          }))
+                        }
+                        placeholder="Cold-Pressed"
+                      />
+                    </div>
+                  )}
+
+                  <Input
+                    label="Title"
+                    value={card.title || ''}
+                    onChange={(e) =>
+                      setHeroForm((p) => ({
+                        ...p,
+                        cards: p.cards.map((c, i) =>
+                          i === idx ? { ...c, title: e.target.value } : c
+                        ),
+                      }))
+                    }
+                    placeholder="Food title"
+                  />
+
+                  {idx !== 0 && (
+                    <Input
+                      label="Price Label"
+                      value={card.priceLabel || ''}
+                      onChange={(e) =>
+                        setHeroForm((p) => ({
+                          ...p,
+                          cards: p.cards.map((c, i) =>
+                            i === idx ? { ...c, priceLabel: e.target.value } : c
+                          ),
+                        }))
+                      }
+                      placeholder="₹45"
+                    />
+                  )}
+
+                  <div className="flex items-center gap-3">
+                    {card.imageUrl && (
+                      <img
+                        src={card.imageUrl}
+                        alt={card.title || heading}
+                        className="h-11 w-11 rounded-lg object-cover border border-[#171717]/10 shrink-0"
+                      />
+                    )}
+                    <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#171717]/15 bg-white px-3 py-2 text-xs font-bold cursor-pointer hover:border-[#D71920]">
+                      <ImagePlus className="h-3.5 w-3.5 text-[#D71920]" aria-hidden="true" />
+                      <span>
+                        {uploadingHeroIdx === idx ? 'Uploading...' : 'Upload Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingHeroIdx === idx}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleHeroImageUpload(idx, f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <Button type="submit" disabled={savingHero}>
+            {savingHero ? 'Saving Spotlight...' : 'Save Hero Spotlight'}
           </Button>
         </form>
       </Card>

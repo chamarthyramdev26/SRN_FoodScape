@@ -9,7 +9,7 @@ import {
   Tag,
   UtensilsCrossed,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { FoodArtwork } from '../components/common/FoodArtwork';
@@ -22,6 +22,7 @@ import { LoadingState } from '../components/common/LoadingState';
 import { ProductCard } from '../components/common/ProductCard';
 import { RestaurantSwitcher } from '../components/common/RestaurantSwitcher';
 import { SugarcaneSpotlight } from '../components/common/SugarcaneSpotlight';
+import { useRestaurant } from '../context/RestaurantContext';
 import { useMenu } from '../hooks/useMenu';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useStoreStatus } from '../hooks/useStoreStatus';
@@ -51,9 +52,11 @@ const WHY_CHOOSE_US = [
 ];
 
 export function HomePage() {
+  const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
+  const { restaurants } = useRestaurant();
   const { categories, products, loading } = useMenu();
-  const { businessStatus, offers } = useStoreStatus();
+  const { businessStatus, heroConfig, offers } = useStoreStatus();
   const [reviews, setReviews] = useState([]);
 
   useEffect(() => {
@@ -89,9 +92,46 @@ export function HomePage() {
     categoryCards.some((c) => c.slug === 'fresh-fruits') &&
     products.some((p) => p.category === 'fresh-fruits');
 
+  const heroCard0 = heroConfig?.cards?.[0] || {};
+  const heroCard1 = heroConfig?.cards?.[1] || {};
+  const heroCard2 = heroConfig?.cards?.[2] || {};
+
+  const ctaText = heroConfig?.ctaText?.trim() || 'Order Sugarcane • ₹30';
+  const ctaLink = heroConfig?.ctaLink?.trim() || '/menu?category=sugarcane-juice';
+
+  const mainHeroImg = heroCard0.imageUrl?.trim() || sugarcaneHero?.imageUrl;
+  const mainHeroBadge = heroCard0.badge?.trim() || 'BEST REFRESHMENT';
+  const mainHeroSubtitle = heroCard0.subtitle?.trim() || 'Cold-Pressed';
+  const mainHeroTitle = heroCard0.title?.trim() || 'Sugarcane Juice • From ₹30';
+  const mainHeroLink =
+    heroCard0.link?.trim() ||
+    (heroCard0.productId ? `/menu/${heroCard0.productId}` : sugarcaneHero ? `/menu/${sugarcaneHero.id}` : '/menu');
+
+  const topCardImg = heroCard1.imageUrl?.trim() || masalaHero?.imageUrl;
+  const topCardTitle = heroCard1.title?.trim() || masalaHero?.name || 'Masala Mixture';
+  const topCardPrice = heroCard1.priceLabel?.trim() || formatCurrency(masalaHero?.price || 45);
+  const topCardLink =
+    heroCard1.link?.trim() ||
+    (heroCard1.productId ? `/menu/${heroCard1.productId}` : masalaHero ? `/menu/${masalaHero.id}` : '/menu');
+
+  const bottomCardImg = heroCard2.imageUrl?.trim() || sodaHero?.imageUrl;
+  const bottomCardTitle = heroCard2.title?.trim() || sodaHero?.name || 'Chilled Soda';
+  const bottomCardPrice = heroCard2.priceLabel?.trim() || formatCurrency(sodaHero?.price || 30);
+  const bottomCardLink =
+    heroCard2.link?.trim() ||
+    (heroCard2.productId ? `/menu/${heroCard2.productId}` : sodaHero ? `/menu/${sodaHero.id}` : '/menu');
+
+  const handleExploreRestaurants = () => {
+    const el = document.getElementById('restaurants-section');
+    if (restaurants.length > 1 && el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      navigate('/menu');
+    }
+  };
+
   return (
     <div>
-      <RestaurantSwitcher />
       {/* 1. ART-DIRECTED CINEMATIC HERO (Deep Black × Racing Red × Layered Food Photos) */}
       <section className="relative overflow-hidden bg-[#171717] text-[#F7F0E5]">
         <div
@@ -140,16 +180,14 @@ export function HomePage() {
               )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link to="/menu">
-                  <Button size="lg" variant="primary">
-                    <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
-                    Explore Menu
-                    <ArrowRight className="h-5 w-5" aria-hidden="true" />
-                  </Button>
-                </Link>
-                <Link to="/menu?category=sugarcane-juice">
+                <Button size="lg" variant="primary" onClick={handleExploreRestaurants}>
+                  <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
+                  Explore Restaurants
+                  <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                </Button>
+                <Link to={ctaLink}>
                   <Button size="lg" variant="gold">
-                    Order Sugarcane • ₹30
+                    {ctaText}
                   </Button>
                 </Link>
               </div>
@@ -173,25 +211,25 @@ export function HomePage() {
               <div className="grid grid-cols-12 gap-3 items-stretch">
                 {/* Main Tall Image */}
                 <Link
-                  to={sugarcaneHero ? `/menu/${sugarcaneHero.id}` : '/menu'}
+                  to={mainHeroLink}
                   className="col-span-7 relative aspect-[4/5] rounded-2xl overflow-hidden border-2 border-[#D71920]/60 shadow-2xl group"
                 >
                   <FoodArtwork
-                    imageUrl={sugarcaneHero?.imageUrl}
+                    imageUrl={mainHeroImg}
                     palette={{ bg: '#D71920', accent: '#E9B84C', icon: 'cup' }}
-                    label="Fresh Sugarcane Juice"
+                    label={mainHeroTitle}
                     className="h-full w-full transition-transform duration-500 group-hover:scale-105"
                   />
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
                   <div className="absolute top-3 left-3">
-                    <Badge tone="red">BEST REFRESHMENT</Badge>
+                    <Badge tone="red">{mainHeroBadge}</Badge>
                   </div>
                   <div className="absolute bottom-3 left-3 right-3">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#E9B84C]">
-                      Cold-Pressed
+                      {mainHeroSubtitle}
                     </p>
                     <p className="font-display text-lg font-extrabold text-white">
-                      Sugarcane Juice • From ₹30
+                      {mainHeroTitle}
                     </p>
                   </div>
                 </Link>
@@ -199,43 +237,43 @@ export function HomePage() {
                 {/* Stacked Secondary Images */}
                 <div className="col-span-5 grid grid-rows-2 gap-3">
                   <Link
-                    to={masalaHero ? `/menu/${masalaHero.id}` : '/menu'}
+                    to={topCardLink}
                     className="relative rounded-2xl overflow-hidden border border-white/15 shadow-xl group"
                   >
                     <FoodArtwork
-                      imageUrl={masalaHero?.imageUrl}
+                      imageUrl={topCardImg}
                       palette={{ bg: '#171717', accent: '#E9B84C', icon: 'flame' }}
-                      label={masalaHero?.name || 'Masala Mixture'}
+                      label={topCardTitle}
                       className="h-full w-full transition-transform duration-500 group-hover:scale-105"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
                     <div className="absolute bottom-2.5 left-3 right-3">
                       <p className="font-display text-sm font-extrabold text-white">
-                        {masalaHero?.name || 'Masala Mixture'}
+                        {topCardTitle}
                       </p>
                       <p className="text-xs font-bold text-[#E9B84C]">
-                        {formatCurrency(masalaHero?.price || 45)}
+                        {topCardPrice}
                       </p>
                     </div>
                   </Link>
 
                   <Link
-                    to={sodaHero ? `/menu/${sodaHero.id}` : '/menu'}
+                    to={bottomCardLink}
                     className="relative rounded-2xl overflow-hidden border border-white/15 shadow-xl group"
                   >
                     <FoodArtwork
-                      imageUrl={sodaHero?.imageUrl}
+                      imageUrl={bottomCardImg}
                       palette={{ bg: '#D71920', accent: '#F7F0E5', icon: 'cup' }}
-                      label={sodaHero?.name || 'Chilled Soda'}
+                      label={bottomCardTitle}
                       className="h-full w-full transition-transform duration-500 group-hover:scale-105"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
                     <div className="absolute bottom-2.5 left-3 right-3">
                       <p className="font-display text-sm font-extrabold text-white">
-                        {sodaHero?.name || 'Chilled Soda'}
+                        {bottomCardTitle}
                       </p>
                       <p className="text-xs font-bold text-[#E9B84C]">
-                        {formatCurrency(sodaHero?.price || 30)}
+                        {bottomCardPrice}
                       </p>
                     </div>
                   </Link>
@@ -245,6 +283,10 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      <div id="restaurants-section" className="scroll-mt-20">
+        <RestaurantSwitcher />
+      </div>
 
       {/* 2. SIGNATURE SUGARCANE CAMPAIGN (Racing Red Campaign Band) */}
       <motion.section
