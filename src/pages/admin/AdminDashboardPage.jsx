@@ -123,7 +123,7 @@ export function AdminDashboardPage() {
 
       {/* Sales Chart & Best Selling Products */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <Card padding="p-6" className="lg:col-span-7 space-y-4">
+        <Card padding="p-4 sm:p-6" className="min-w-0 lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-extrabold text-[#171717]">
               Sales Chart ({range})
@@ -158,7 +158,7 @@ export function AdminDashboardPage() {
           )}
         </Card>
 
-        <Card padding="p-6" className="lg:col-span-5 space-y-4">
+        <Card padding="p-4 sm:p-6" className="min-w-0 lg:col-span-5 space-y-4">
           <h2 className="font-display text-lg font-extrabold text-[#171717]">
             Best-Selling Products
           </h2>
@@ -184,21 +184,21 @@ export function AdminDashboardPage() {
 
       {/* Payment Summary, Status Summary & Recent Orders */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <Card padding="p-6" className="lg:col-span-4 space-y-4">
+        <Card padding="p-4 sm:p-6" className="min-w-0 lg:col-span-4 space-y-4">
           <h2 className="font-display text-lg font-extrabold text-[#171717]">
             Payment & Status Summary
           </h2>
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-[#5C554E]">UPI Orders</span>
-              <span className="font-bold">
+              <span className="font-bold text-right">
                 {data?.paymentSummary?.UPI?.count || 0} (
                 {formatCurrency(data?.paymentSummary?.UPI?.amount || 0)})
               </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-[#5C554E]">Cash Orders</span>
-              <span className="font-bold">
+              <span className="font-bold text-right">
                 {data?.paymentSummary?.Cash?.count || 0} (
                 {formatCurrency(data?.paymentSummary?.Cash?.amount || 0)})
               </span>
@@ -213,50 +213,81 @@ export function AdminDashboardPage() {
           </div>
         </Card>
 
-        <Card padding="p-6" className="lg:col-span-8 space-y-4">
-          <div className="flex items-center justify-between">
+        <Card padding="p-4 sm:p-6" className="min-w-0 lg:col-span-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-extrabold text-[#171717]">
               Recent Orders
             </h2>
-            <Link to="/admin/orders" className="text-xs font-bold text-[#D71920] hover:underline">
+            <Link to="/admin/orders" className="text-xs font-bold text-[#D71920] hover:underline shrink-0">
               Manage All Orders →
             </Link>
           </div>
           {(data?.recentOrders || []).length === 0 ? (
             <p className="text-sm text-[#5C554E]">No orders placed yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-xs uppercase text-[#5C554E] border-b border-[#171717]/10">
-                  <tr>
-                    <th className="py-2 pr-3">Order ID</th>
-                    <th className="py-2 pr-3">Customer</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2 pr-3">Payment</th>
-                    <th className="py-2 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#171717]/8">
-                  {data.recentOrders.map((o) => (
-                    <tr key={o.id}>
-                      <td className="py-2.5 pr-3 font-mono font-bold text-xs">
+            <>
+              {/* Mobile card layout so content fits 100% inside mobile screen */}
+              <div className="sm:hidden space-y-3">
+                {data.recentOrders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="rounded-xl border border-[#171717]/10 bg-[#FCF9F4] p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-xs text-[#171717] break-all">
                         {o.order_code}
-                      </td>
-                      <td className="py-2.5 pr-3">{o.customer_name}</td>
-                      <td className="py-2.5 pr-3">
-                        <Badge tone="gold">{o.order_status}</Badge>
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs">
-                        {o.payment_preference} ({o.payment_status})
-                      </td>
-                      <td className="py-2.5 text-right font-bold">
+                      </span>
+                      <Badge tone="gold">{o.order_status}</Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#171717] truncate">
+                        {o.customer_name}
+                      </span>
+                      <span className="font-display font-extrabold text-[#D71920] shrink-0">
                         {formatCurrency(o.total_amount)}
-                      </td>
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5C554E]">
+                      {o.payment_preference} ({o.payment_status})
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop / tablet table */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-xs uppercase text-[#5C554E] border-b border-[#171717]/10">
+                    <tr>
+                      <th className="py-2 pr-3">Order ID</th>
+                      <th className="py-2 pr-3">Customer</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3">Payment</th>
+                      <th className="py-2 text-right">Total</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#171717]/8">
+                    {data.recentOrders.map((o) => (
+                      <tr key={o.id}>
+                        <td className="py-2.5 pr-3 font-mono font-bold text-xs">
+                          {o.order_code}
+                        </td>
+                        <td className="py-2.5 pr-3">{o.customer_name}</td>
+                        <td className="py-2.5 pr-3">
+                          <Badge tone="gold">{o.order_status}</Badge>
+                        </td>
+                        <td className="py-2.5 pr-3 text-xs">
+                          {o.payment_preference} ({o.payment_status})
+                        </td>
+                        <td className="py-2.5 text-right font-bold">
+                          {formatCurrency(o.total_amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Card>
       </div>
