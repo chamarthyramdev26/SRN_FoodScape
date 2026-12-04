@@ -1,5 +1,7 @@
 -- SRN FOODSCAPE: Complete Multi-Restaurant Management System
--- Safe, idempotent migration preserving all historical orders, IDs, customers, products, and logs.
+-- Safe, idempotent, transactional migration preserving all historical orders, IDs, customers, products, and logs.
+
+BEGIN;
 
 -- 1. Ensure default SRN FOODSCAPE restaurant exists and extend restaurants table
 INSERT INTO public.restaurants (name, slug, description, is_active, is_default)
@@ -96,6 +98,10 @@ BEGIN
   UPDATE public.orders
   SET restaurant_id = v_default_rest_id
   WHERE restaurant_id IS NULL;
+
+  UPDATE public.orders
+  SET ist_order_date = (created_at AT TIME ZONE 'Asia/Kolkata')::DATE
+  WHERE ist_order_date IS NULL;
 
   -- Payments
   ALTER TABLE public.payments
@@ -194,12 +200,19 @@ BEGIN
 END $$;
 
 -- 4. Update indexes & unique constraints for independent multi-restaurant operation
+ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_order_code_key;
 DROP INDEX IF EXISTS public.idx_orders_ist_date_order_code_unique;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_rest_date_code_unique
   ON public.orders (restaurant_id, ist_order_date, order_code);
 
 CREATE INDEX IF NOT EXISTS idx_orders_restaurant_date
   ON public.orders (restaurant_id, ist_order_date DESC, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_orders_ist_order_date
+  ON public.orders (ist_order_date DESC, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_orders_order_code_lookup
+  ON public.orders (order_code, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_payments_restaurant
   ON public.payments (restaurant_id, created_at DESC);
@@ -283,7 +296,17 @@ ALTER TABLE public.business_hours DROP CONSTRAINT IF EXISTS business_hours_pkey;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_business_hours_rest_day_unique
   ON public.business_hours (restaurant_id, day_of_week);
 
--- 5. Update create_order_atomic for independent per-restaurant daily sequence & validation
+-- 5. Replace legacy 7-parameter create_order_atomic with 8-parameter multi-restaurant version (no overload ambiguity)
+DROP FUNCTION IF EXISTS public.create_order_atomic(
+  UUID,
+  TEXT,
+  TEXT,
+  TEXT,
+  JSONB,
+  TEXT,
+  TEXT
+);
+
 CREATE OR REPLACE FUNCTION public.create_order_atomic(
   p_customer_id UUID,
   p_customer_name TEXT,
@@ -639,3 +662,5 @@ BEGIN
   );
 END;
 $$;
+
+COMMIT;
