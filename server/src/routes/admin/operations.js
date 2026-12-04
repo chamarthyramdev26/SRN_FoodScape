@@ -1187,20 +1187,27 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     return map;
   }
 
-  async function syncAdminAssignments(adminId, restaurantIds, assignedBy) {
-    await supabaseAdmin
+  async function syncAdminAssignments(adminId, restaurantIds) {
+    const { error: delErr } = await supabaseAdmin
       .from('admin_restaurant_assignments')
       .delete()
       .eq('admin_id', adminId);
+    if (delErr) {
+      throw new Error(delErr.message || 'Failed to clear previous restaurant assignments');
+    }
     const uniqueIds = Array.from(new Set((restaurantIds || []).filter(Boolean)));
     if (uniqueIds.length > 0) {
-      await supabaseAdmin.from('admin_restaurant_assignments').insert(
-        uniqueIds.map((rid) => ({
-          admin_id: adminId,
-          restaurant_id: rid,
-          assigned_by: assignedBy || null,
-        }))
-      );
+      const { error: insErr } = await supabaseAdmin
+        .from('admin_restaurant_assignments')
+        .insert(
+          uniqueIds.map((rid) => ({
+            admin_id: adminId,
+            restaurant_id: rid,
+          }))
+        );
+      if (insErr) {
+        throw new Error(insErr.message || 'Failed to save restaurant assignments');
+      }
     }
     return uniqueIds;
   }
