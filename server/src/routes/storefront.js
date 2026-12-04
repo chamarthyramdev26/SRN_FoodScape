@@ -1,6 +1,22 @@
 import { Router } from 'express';
 import { evaluateBusinessStatus } from '../utils/businessHours.js';
 
+function synthesizeHoursFromRestaurant(row) {
+  const workingSet = new Set(
+    Array.isArray(row?.working_days) ? row.working_days : [0, 1, 2, 3, 4, 5, 6]
+  );
+  const openTime = row?.opening_time || '08:00';
+  const closeTime = row?.closing_time || '22:30';
+  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  return [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+    day_of_week: day,
+    day_name: dayNames[day],
+    is_open: workingSet.has(day),
+    open_time: openTime,
+    close_time: closeTime,
+  }));
+}
+
 function formatRestaurantPublic(row, supabaseAdmin, hours = [], settings = null) {
   let logoUrl = null;
   if (row?.logo_path) {
@@ -9,10 +25,11 @@ function formatRestaurantPublic(row, supabaseAdmin, hours = [], settings = null)
       .getPublicUrl(row.logo_path);
     logoUrl = data?.publicUrl || null;
   }
-  const effectiveSettings = settings || {
-    manual_override: row?.manual_override || 'AUTO',
-    closure_reason: row?.closure_reason || '',
-    special_holidays: [],
+  const effectiveHours = hours && hours.length > 0 ? hours : synthesizeHoursFromRestaurant(row);
+  const effectiveSettings = {
+    manual_override: row?.manual_override || settings?.manual_override || 'AUTO',
+    closure_reason: row?.closure_reason || settings?.closure_reason || '',
+    special_holidays: settings?.special_holidays || [],
   };
   return {
     id: row.id,
@@ -30,7 +47,7 @@ function formatRestaurantPublic(row, supabaseAdmin, hours = [], settings = null)
     workingDays: row.working_days || [0, 1, 2, 3, 4, 5, 6],
     holidayNote: row.holiday_note || '',
     isActive: row.is_active !== false,
-    businessStatus: evaluateBusinessStatus(hours, effectiveSettings),
+    businessStatus: evaluateBusinessStatus(effectiveHours, effectiveSettings),
   };
 }
 
@@ -146,11 +163,13 @@ export function createStorefrontRouter({ supabaseAdmin }) {
         (a) => !a.expires_at || new Date(a.expires_at).getTime() >= nowMs
       );
 
+      const formattedRestaurant = restaurantRow
+        ? formatRestaurantPublic(restaurantRow, supabaseAdmin, hours || [], settings)
+        : null;
+
       return res.json({
-        restaurant: restaurantRow
-          ? formatRestaurantPublic(restaurantRow, supabaseAdmin, hours || [], settings)
-          : null,
-        businessStatus: evaluateBusinessStatus(hours || [], settings),
+        restaurant: formattedRestaurant,
+        businessStatus: formattedRestaurant?.businessStatus || evaluateBusinessStatus(hours || [], settings),
         offers: activeOffers,
         announcements: activeAnnouncements,
         contact: {

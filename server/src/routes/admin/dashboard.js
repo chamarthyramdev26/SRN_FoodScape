@@ -82,7 +82,19 @@ export function createAdminDashboardRouter({ supabaseAdmin, jwtSecret }) {
       ]);
 
       if (ordErr || itemErr || prodErr || payErr) {
-        return res.status(500).json({ error: 'Failed to load dashboard metrics' });
+        const detail =
+          ordErr?.message || itemErr?.message || prodErr?.message || payErr?.message || '';
+        console.error('[admin/dashboard] query error:', {
+          ordErr: ordErr?.message,
+          itemErr: itemErr?.message,
+          prodErr: prodErr?.message,
+          payErr: payErr?.message,
+        });
+        return res.status(500).json({
+          error: detail
+            ? `Failed to load dashboard metrics: ${detail}`
+            : 'Failed to load dashboard metrics',
+        });
       }
 
       const allOrders = orders || [];

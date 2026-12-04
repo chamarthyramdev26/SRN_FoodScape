@@ -747,16 +747,34 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
       return res.status(400).json({ error: error?.message || 'Failed to create restaurant' });
     }
 
-    // Seed per-restaurant 7-day business hours
+    // Seed per-restaurant 7-day business hours & settings
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const workingSet = new Set(r.workingDays || [0, 1, 2, 3, 4, 5, 6]);
     const hourRows = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
       restaurant_id: data.id,
       day_of_week: day,
+      day_name: dayNames[day],
       open_time: r.openingTime || '08:00',
       close_time: r.closingTime || '22:30',
-      is_closed: !workingSet.has(day),
+      is_open: workingSet.has(day),
     }));
     await supabaseAdmin.from('business_hours').insert(hourRows);
+
+    await supabaseAdmin
+      .from('business_settings')
+      .upsert(
+        {
+          id: data.id,
+          restaurant_id: data.id,
+          manual_override: r.manualOverride || 'AUTO',
+          closure_reason: r.closureReason?.trim() || null,
+          contact_number: r.contactNumber?.trim() || '9000000000',
+          secondary_contact_number: r.secondaryContactNumber?.trim() || null,
+          is_demo_contact: (r.contactNumber?.trim() || '9000000000') === '9000000000',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
 
     await recordAuditLog(supabaseAdmin, req.admin, 'RESTAURANT_CREATED', 'restaurants', data.id, {
       name: data.name,
@@ -799,6 +817,58 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     if (error || !data) {
       return res.status(400).json({ error: error?.message || 'Failed to update restaurant' });
     }
+
+    // Sync restaurant schedule & override to business_settings / business_hours
+    if (
+      r.manualOverride !== undefined ||
+      r.closureReason !== undefined ||
+      r.contactNumber !== undefined ||
+      r.secondaryContactNumber !== undefined
+    ) {
+      const { data: existingSettings } = await supabaseAdmin
+        .from('business_settings')
+        .select('id')
+        .eq('restaurant_id', data.id)
+        .maybeSingle();
+
+      const settingsPatch = {
+        updated_at: new Date().toISOString(),
+        ...(r.manualOverride !== undefined ? { manual_override: r.manualOverride } : {}),
+        ...(r.closureReason !== undefined ? { closure_reason: r.closureReason?.trim() || null } : {}),
+        ...(r.contactNumber !== undefined ? { contact_number: r.contactNumber?.trim() || '9000000000' } : {}),
+        ...(r.secondaryContactNumber !== undefined
+          ? { secondary_contact_number: r.secondaryContactNumber?.trim() || null }
+          : {}),
+      };
+
+      if (existingSettings) {
+        await supabaseAdmin
+          .from('business_settings')
+          .update(settingsPatch)
+          .eq('id', existingSettings.id);
+      } else {
+        await supabaseAdmin
+          .from('business_settings')
+          .upsert({ id: data.id, restaurant_id: data.id, ...settingsPatch }, { onConflict: 'id' });
+      }
+    }
+
+    if (r.openingTime !== undefined || r.closingTime !== undefined || r.workingDays !== undefined) {
+      const workingSet = new Set(data.working_days || [0, 1, 2, 3, 4, 5, 6]);
+      for (let day = 0; day <= 6; day += 1) {
+        await supabaseAdmin
+          .from('business_hours')
+          .update({
+            open_time: data.opening_time || '08:00',
+            close_time: data.closing_time || '22:30',
+            is_open: workingSet.has(day),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('restaurant_id', data.id)
+          .eq('day_of_week', day);
+      }
+    }
+
     await recordAuditLog(supabaseAdmin, req.admin, 'RESTAURANT_UPDATED', 'restaurants', data.id);
     return res.json({ restaurant: data });
   });
@@ -806,20 +876,28 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   router.post(
     '/restaurants/:id/logo',
     auth,
-    requireOwner,
-    upload.single('image'),
+    upload.fields([
+      { name: 'image', maxCount: 1 },
+      { name: 'logo', maxCount: 1 },
+    ]),
     async (req, res) => {
       try {
-        if (!req.file) {
+        if (!canAdminAccessRestaurant(req.admin, req.params.id)) {
+          return res.status(403).json({
+            error: 'Forbidden: you do not have access to update this restaurant image',
+          });
+        }
+        const file = req.files?.image?.[0] || req.files?.logo?.[0] || req.file;
+        if (!file) {
           return res.status(400).json({ error: 'Logo image file is required' });
         }
-        const ext = req.file.mimetype.split('/')[1] || 'png';
+        const ext = file.mimetype.split('/')[1] || 'png';
         const filePath = `restaurants/${req.params.id}-${Date.now()}.${ext}`;
 
         const { error: uploadErr } = await supabaseAdmin.storage
           .from('product-images')
-          .upload(filePath, req.file.buffer, {
-            contentType: req.file.mimetype,
+          .upload(filePath, file.buffer, {
+            contentType: file.mimetype,
             upsert: true,
           });
 

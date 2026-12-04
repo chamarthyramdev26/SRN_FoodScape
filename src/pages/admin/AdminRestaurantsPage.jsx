@@ -65,21 +65,7 @@ export function AdminRestaurantsPage() {
     load().catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!admin?.isOwner) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="Restaurants"
-          subtitle="Only the Owner account can create, edit, or deactivate restaurants."
-        />
-        <Card padding="p-6">
-          <p className="text-sm text-[#5C554E]">
-            Your account is scoped to your assigned restaurants. Contact the Owner to create or modify restaurant profiles.
-          </p>
-        </Card>
-      </div>
-    );
-  }
+  const [uploadingLogoId, setUploadingLogoId] = useState(null);
 
   const toggleWorkingDay = (dayId) => {
     setForm((prev) => ({
@@ -92,11 +78,28 @@ export function AdminRestaurantsPage() {
 
   const uploadLogo = async (restaurantId, file) => {
     const fd = new FormData();
-    fd.append('logo', file);
+    fd.append('image', file);
     await apiRequest(`/api/admin/restaurants/${restaurantId}/logo`, {
       method: 'POST',
       body: fd,
     });
+  };
+
+  const handleQuickImageUpload = async (restaurantId, file) => {
+    if (!file) return;
+    setMessage('');
+    setError('');
+    setUploadingLogoId(restaurantId);
+    try {
+      await uploadLogo(restaurantId, file);
+      setMessage('Restaurant image uploaded and synced to customer storefront.');
+      await load();
+      await refreshRestaurants();
+    } catch (err) {
+      setError(err.message || 'Failed to upload restaurant image');
+    } finally {
+      setUploadingLogoId(null);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -216,7 +219,11 @@ export function AdminRestaurantsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Restaurants"
-        subtitle="Owner-only restaurant creation, branding, operating hours, and product assignment."
+        subtitle={
+          admin?.isOwner
+            ? 'Owner-only restaurant creation, branding, operating hours, and product assignment.'
+            : 'View your assigned restaurants and upload or update their storefront images.'
+        }
       />
 
       {message && (
@@ -230,6 +237,7 @@ export function AdminRestaurantsPage() {
         </div>
       )}
 
+      {admin?.isOwner && (
       <Card padding="p-6">
         <div className="flex items-center justify-between gap-3 mb-4">
           <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
@@ -402,6 +410,7 @@ export function AdminRestaurantsPage() {
           </Button>
         </form>
       </Card>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         {restaurants.map((r) => (
@@ -438,19 +447,39 @@ export function AdminRestaurantsPage() {
               </div>
             </div>
             <div className="flex flex-col gap-1.5 shrink-0">
-              <Button size="sm" variant="outline" onClick={() => startEdit(r)}>
-                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                Edit
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => toggleActive(r)}>
-                {r.is_active ? 'Deactivate' : 'Activate'}
-              </Button>
+              <label className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#171717]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#171717] hover:border-[#D71920] cursor-pointer">
+                <ImagePlus className="h-3.5 w-3.5 text-[#D71920]" aria-hidden="true" />
+                <span>{uploadingLogoId === r.id ? 'Uploading...' : 'Upload Image'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={uploadingLogoId === r.id}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleQuickImageUpload(r.id, f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {admin?.isOwner && (
+                <>
+                  <Button size="sm" variant="outline" onClick={() => startEdit(r)}>
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Edit
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => toggleActive(r)}>
+                    {r.is_active ? 'Deactivate' : 'Activate'}
+                  </Button>
+                </>
+              )}
             </div>
           </Card>
         ))}
       </div>
 
-      {/* Bulk Move Products */}
+      {/* Bulk Move Products (Owner only) */}
+      {admin?.isOwner && (
       <Card padding="p-6" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h2 className="font-display text-lg font-extrabold">
@@ -501,6 +530,7 @@ export function AdminRestaurantsPage() {
           ))}
         </div>
       </Card>
+      )}
     </div>
   );
 }

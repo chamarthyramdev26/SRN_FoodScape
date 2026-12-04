@@ -63,9 +63,7 @@ export function AdminLayout() {
     return <Navigate to="/admin/login" replace />;
   }
 
-  const visibleNav = ADMIN_NAV.filter(
-    (item) => item.to !== '/admin/restaurants' || admin.isOwner
-  );
+  const visibleNav = ADMIN_NAV;
 
   const navContent = (
     <nav className="space-y-1 px-3 py-4" aria-label="Admin navigation">
