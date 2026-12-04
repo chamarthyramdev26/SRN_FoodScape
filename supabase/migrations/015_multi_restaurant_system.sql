@@ -74,17 +74,24 @@ BEGIN
   LIMIT 1;
 
   -- Categories & Products
+  ALTER TABLE public.categories
+    ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE RESTRICT;
+
   UPDATE public.categories
   SET restaurant_id = v_default_rest_id
   WHERE restaurant_id IS NULL;
+
+  ALTER TABLE public.products
+    ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE RESTRICT;
 
   UPDATE public.products
   SET restaurant_id = v_default_rest_id
   WHERE restaurant_id IS NULL;
 
-  -- Orders
+  -- Orders (ensure daily_sequence and restaurant_id exist)
   ALTER TABLE public.orders
-    ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE RESTRICT;
+    ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE RESTRICT,
+    ADD COLUMN IF NOT EXISTS daily_sequence INTEGER;
 
   UPDATE public.orders
   SET restaurant_id = v_default_rest_id
@@ -100,7 +107,21 @@ BEGIN
   WHERE p.order_id = o.id
     AND p.restaurant_id IS NULL;
 
-  -- Admin Notifications
+  -- Admin Notifications (create table safely if 009 was not previously applied)
+  CREATE TABLE IF NOT EXISTS public.admin_notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+    order_code TEXT NOT NULL,
+    customer_name TEXT NOT NULL,
+    total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    notification_type TEXT NOT NULL DEFAULT 'NEW_ORDER',
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (order_id, notification_type)
+  );
+
   ALTER TABLE public.admin_notifications
     ADD COLUMN IF NOT EXISTS restaurant_id UUID REFERENCES public.restaurants(id) ON DELETE CASCADE;
 
@@ -188,6 +209,68 @@ CREATE INDEX IF NOT EXISTS idx_offers_restaurant
 
 CREATE INDEX IF NOT EXISTS idx_announcements_restaurant
   ON public.announcements (restaurant_id, is_active);
+
+CREATE INDEX IF NOT EXISTS idx_admin_notifications_unread
+  ON public.admin_notifications (is_read, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_admin_notifications_restaurant
+  ON public.admin_notifications (restaurant_id, is_read, created_at DESC);
+
+ALTER TABLE public.admin_notifications ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.notify_admin_on_new_order()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.admin_notifications (
+    order_id,
+    restaurant_id,
+    order_code,
+    customer_name,
+    total_amount,
+    notification_type,
+    title,
+    message,
+    is_read
+  )
+  VALUES (
+    NEW.id,
+    NEW.restaurant_id,
+    NEW.order_code,
+    NEW.customer_name,
+    NEW.total_amount,
+    'NEW_ORDER',
+    'New Order ' || NEW.order_code,
+    NEW.customer_name || ' placed an order for INR ' || NEW.total_amount::TEXT,
+    FALSE
+  )
+  ON CONFLICT (order_id, notification_type) DO UPDATE
+    SET restaurant_id = COALESCE(public.admin_notifications.restaurant_id, EXCLUDED.restaurant_id);
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_notify_admin_new_order ON public.orders;
+CREATE TRIGGER trg_notify_admin_new_order
+  AFTER INSERT ON public.orders
+  FOR EACH ROW
+  EXECUTE FUNCTION public.notify_admin_on_new_order();
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'admin_notifications'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.admin_notifications;
+  END IF;
+END $$;
 
 -- Switch daily_order_counters PK from (order_date) to (restaurant_id, order_date)
 ALTER TABLE public.daily_order_counters DROP CONSTRAINT IF EXISTS daily_order_counters_pkey;
@@ -482,7 +565,8 @@ BEGIN
       order_id,
       product_id,
       product_name_snapshot,
-      unit_price_snapshot,
+      unit_base_price,
+      unit_final_price,
       prep_time_snapshot_mins,
       quantity,
       addons_snapshot,
@@ -492,6 +576,7 @@ BEGIN
       v_order_id,
       v_product.id,
       v_product.name,
+      v_product.price,
       v_unit_final,
       v_product.prep_time_mins,
       v_qty,
@@ -500,18 +585,35 @@ BEGIN
     );
   END LOOP;
 
-  INSERT INTO public.payments (order_id, restaurant_id, payment_method, payment_status, amount)
-  VALUES (v_order_id, v_restaurant_id, p_payment_preference, 'PENDING', v_total);
+  INSERT INTO public.payments (order_id, restaurant_id, customer_id, method, status, amount)
+  VALUES (v_order_id, v_restaurant_id, p_customer_id, p_payment_preference, 'PENDING', v_total);
 
-  INSERT INTO public.admin_notifications (order_id, restaurant_id, order_code, title, message, total_amount)
+  INSERT INTO public.admin_notifications (
+    order_id,
+    restaurant_id,
+    order_code,
+    customer_name,
+    total_amount,
+    notification_type,
+    title,
+    message,
+    is_read
+  )
   VALUES (
     v_order_id,
     v_restaurant_id,
     v_order_code,
+    trim(p_customer_name),
+    v_total,
+    'NEW_ORDER',
     format('New Order (%s)', v_restaurant.name),
     format('%s (%s) placed %s for ₹%s', trim(p_customer_name), trim(p_customer_mobile), v_order_code, to_char(v_total, 'FM999990.00')),
-    v_total
-  );
+    FALSE
+  )
+  ON CONFLICT (order_id, notification_type) DO UPDATE
+    SET restaurant_id = EXCLUDED.restaurant_id,
+        title = EXCLUDED.title,
+        message = EXCLUDED.message;
 
   RETURN jsonb_build_object(
     'id', v_created_order.id,
