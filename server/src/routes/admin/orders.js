@@ -340,6 +340,76 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
     }
   });
 
+  router.post('/reset-day', auth, async (req, res) => {
+    try {
+      const dateKey = String(req.body?.date || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+        return res.status(400).json({ error: 'Valid YYYY-MM-DD date is required' });
+      }
+      if (req.body?.confirm !== true) {
+        return res.status(400).json({ error: 'Explicit confirmation is required to reset day orders' });
+      }
+
+      const scope = resolveAdminRestaurantScope(req.admin, req.body?.restaurantId);
+      if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
+      let ordQuery = supabaseAdmin
+        .from('orders')
+        .select('id')
+        .eq('ist_order_date', dateKey);
+
+      if (scope.mode === 'ONE') {
+        ordQuery = ordQuery.eq('restaurant_id', scope.restaurantId);
+      } else if (scope.mode === 'MANY') {
+        if (scope.restaurantIds.length === 0) {
+          return res.json({ reset: true, date: dateKey, deletedOrdersCount: 0 });
+        }
+        ordQuery = ordQuery.in('restaurant_id', scope.restaurantIds);
+      }
+
+      const { data: dayOrders, error: findErr } = await ordQuery;
+      if (findErr) {
+        return res.status(500).json({ error: findErr.message || 'Failed to inspect day orders' });
+      }
+
+      const orderIds = (dayOrders || []).map((o) => o.id);
+      if (orderIds.length > 0) {
+        await supabaseAdmin.from('admin_notifications').delete().in('order_id', orderIds);
+        await supabaseAdmin.from('payments').delete().in('order_id', orderIds);
+        await supabaseAdmin.from('order_items').delete().in('order_id', orderIds);
+        const { error: delErr } = await supabaseAdmin.from('orders').delete().in('id', orderIds);
+        if (delErr) {
+          return res.status(500).json({ error: delErr.message || 'Failed to delete day orders' });
+        }
+      }
+
+      let counterDel = supabaseAdmin
+        .from('daily_order_counters')
+        .delete()
+        .eq('order_date', dateKey);
+      if (scope.mode === 'ONE') {
+        counterDel = counterDel.eq('restaurant_id', scope.restaurantId);
+      } else if (scope.mode === 'MANY') {
+        counterDel = counterDel.in('restaurant_id', scope.restaurantIds);
+      }
+      await counterDel;
+
+      await recordAuditLog(supabaseAdmin, req.admin, 'DAY_ORDERS_RESET', 'orders', dateKey, {
+        date: dateKey,
+        restaurantId: scope.mode === 'ONE' ? scope.restaurantId : null,
+        deletedOrdersCount: orderIds.length,
+      });
+
+      return res.json({
+        reset: true,
+        date: dateKey,
+        deletedOrdersCount: orderIds.length,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'Failed to reset day orders' });
+    }
+  });
+
   router.get('/:orderCode', auth, async (req, res) => {
     const { data: order, error } = await supabaseAdmin
       .from('orders')

@@ -56,6 +56,7 @@ export function AdminOrdersPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [resettingDay, setResettingDay] = useState(false);
   const [resettingAll, setResettingAll] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
@@ -188,6 +189,37 @@ export function AdminOrdersPage() {
     }
   };
 
+  const handleResetDayOrders = async () => {
+    const ok = window.confirm(
+      `Reset all orders for ${selectedDate}? This will delete ${selectedDate}'s orders and reset that day's sequence to 001.`
+    );
+    if (!ok) return;
+
+    setActionError('');
+    setActionNotice('');
+    setResettingDay(true);
+    try {
+      const data = await apiRequest('/api/admin/orders/reset-day', {
+        method: 'POST',
+        body: {
+          date: selectedDate,
+          confirm: true,
+          ...(activeRestaurantParam ? { restaurantId: activeRestaurantParam } : {}),
+        },
+      });
+      setSelectedOrder(null);
+      setSearchParams({}, { replace: true });
+      await loadOrders();
+      setActionNotice(
+        `Reset ${selectedDate} orders (${data.deletedOrdersCount || 0} orders cleared). Next order for ${selectedDate} starts at 001.`
+      );
+    } catch (err) {
+      setActionError(err.message || 'Failed to reset day orders');
+    } finally {
+      setResettingDay(false);
+    }
+  };
+
   const handleResetAllOrders = async () => {
     const typed = window.prompt(
       'WARNING: This will permanently delete ALL orders, order items, payments, and reset the order sequence to 0.\n\nType RESET ALL ORDERS to confirm:'
@@ -230,6 +262,16 @@ export function AdminOrdersPage() {
             >
               <FileDown className="h-4 w-4" aria-hidden="true" />
               {downloadingPdf ? 'Generating PDF...' : 'DOWNLOAD ORDERS PDF'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleResetDayOrders}
+              disabled={resettingDay}
+              className="!border-[#D71920]/40 !text-[#D71920] hover:!bg-[#FDE8E9]"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              {resettingDay ? 'Resetting Day...' : 'Reset Day Orders'}
             </Button>
             {admin?.isOwner && (
               <Button
