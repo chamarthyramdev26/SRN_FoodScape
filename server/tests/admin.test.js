@@ -142,6 +142,7 @@ async function createAdminMockSupabase() {
       eq(col, val) { state.filters.push((r) => r[col] === val); return builder; },
       neq(col, val) { state.filters.push((r) => r[col] !== val); return builder; },
       in(col, vals) { state.filters.push((r) => vals.includes(r[col])); return builder; },
+      or() { return builder; },
       gte() { return builder; },
       lte() { return builder; },
       order() { return builder; },

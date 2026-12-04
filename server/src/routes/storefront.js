@@ -134,7 +134,9 @@ export function createStorefrontRouter({ supabaseAdmin }) {
       if (restaurantId) {
         hoursQuery = hoursQuery.eq('restaurant_id', restaurantId);
         offersQuery = offersQuery.eq('restaurant_id', restaurantId);
-        announcementsQuery = announcementsQuery.eq('restaurant_id', restaurantId);
+        announcementsQuery = announcementsQuery.or(
+          `restaurant_id.eq.${restaurantId},restaurant_id.is.null`
+        );
       }
 
       const [

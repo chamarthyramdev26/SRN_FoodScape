@@ -9,13 +9,24 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 
 export function AdminAnnouncementsPage() {
-  const { activeRestaurantParam, restaurants } = useAdminAuth();
+  const { admin, activeRestaurantParam, restaurants } = useAdminAuth();
   const [announcements, setAnnouncements] = useState([]);
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [type, setType] = useState('ORDERING');
   const [displayMode, setDisplayMode] = useState('BANNER');
   const [expiresAt, setExpiresAt] = useState('');
+  const [targetRestId, setTargetRestId] = useState(
+    () => activeRestaurantParam || (admin?.isOwner ? '' : restaurants[0]?.id || '')
+  );
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (activeRestaurantParam) {
+      setTargetRestId(activeRestaurantParam);
+    }
+  }, [activeRestaurantParam]);
 
   const load = async () => {
     const rq = activeRestaurantParam
@@ -26,42 +37,58 @@ export function AdminAnnouncementsPage() {
   };
 
   useEffect(() => {
-    load().catch(() => {});
+    load().catch((err) => setError(err.message || 'Failed to load announcements'));
   }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    await apiRequest('/api/admin/announcements', {
-      method: 'POST',
-      body: {
-        title: title.trim(),
-        message: message.trim(),
-        type,
-        displayMode,
-        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-        ...(activeRestaurantParam
-          ? { restaurantId: activeRestaurantParam }
-          : restaurants[0]?.id
-          ? { restaurantId: restaurants[0].id }
-          : {}),
-      },
-    });
-    setTitle('');
-    setMessage('');
-    await load();
+    setError('');
+    setNotice('');
+    try {
+      const restIdToSend =
+        targetRestId || (!admin?.isOwner ? activeRestaurantParam || restaurants[0]?.id : null);
+      await apiRequest('/api/admin/announcements', {
+        method: 'POST',
+        body: {
+          title: title.trim(),
+          message: message.trim(),
+          type,
+          displayMode,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+          ...(restIdToSend ? { restaurantId: restIdToSend } : {}),
+        },
+      });
+      setTitle('');
+      setMessage('');
+      setExpiresAt('');
+      setNotice('Announcement published and live on customer storefront.');
+      await load();
+    } catch (err) {
+      setError(err.message || 'Failed to publish announcement');
+    }
   };
 
   const toggleActive = async (a) => {
-    await apiRequest(`/api/admin/announcements/${a.id}`, {
-      method: 'PATCH',
-      body: { isActive: !a.is_active },
-    });
-    await load();
+    setError('');
+    try {
+      await apiRequest(`/api/admin/announcements/${a.id}`, {
+        method: 'PATCH',
+        body: { isActive: !a.is_active },
+      });
+      await load();
+    } catch (err) {
+      setError(err.message || 'Failed to update announcement');
+    }
   };
 
   const remove = async (id) => {
-    await apiRequest(`/api/admin/announcements/${id}`, { method: 'DELETE' });
-    await load();
+    setError('');
+    try {
+      await apiRequest(`/api/admin/announcements/${id}`, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      setError(err.message || 'Failed to delete announcement');
+    }
   };
 
   return (
@@ -71,8 +98,36 @@ export function AdminAnnouncementsPage() {
         subtitle="Publish banners, strips, and popups for offers, new products, festivals, or temporary closures."
       />
 
+      {error && (
+        <div className="rounded-xl bg-[#FDE8E9] border border-[#D71920]/30 p-3 text-xs font-semibold text-[#D71920]">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-semibold text-emerald-800">
+          {notice}
+        </div>
+      )}
+
       <Card padding="p-6">
         <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2">
+          {restaurants.length > 0 && (
+            <div className="sm:col-span-2 space-y-1.5">
+              <label className="block text-sm font-semibold">Target Restaurant</label>
+              <select
+                value={targetRestId}
+                onChange={(e) => setTargetRestId(e.target.value)}
+                className="w-full rounded-xl border border-[#171717]/15 bg-white px-3 py-2.5 text-sm font-semibold"
+              >
+                {admin?.isOwner && <option value="">All Restaurants (Global)</option>}
+                {restaurants.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <Input
             label="Title"
             value={title}

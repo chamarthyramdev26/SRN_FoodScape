@@ -20,7 +20,7 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { totalItems } = useCart();
   const { isAuthenticated, customer } = useAuth();
-  const { businessStatus } = useStoreStatus();
+  const { restaurant, businessStatus } = useStoreStatus();
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#171717]/10 bg-[#FCF9F4]/95 backdrop-blur-md">
@@ -29,7 +29,7 @@ export function Navbar() {
         <span className="inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5">
           <span className="inline-flex items-center gap-1">
             <MapPin className="h-3 w-3 text-[#E9B84C]" aria-hidden="true" />
-            <strong className="text-white">{BRAND_INFO.pickupLocation}</strong>
+            <strong className="text-white">{restaurant?.address || BRAND_INFO.pickupLocation}</strong>
           </span>
           <span className="text-white/30">|</span>
           <span className="text-[#E9B84C]">UPI or Cash on Collection</span>
