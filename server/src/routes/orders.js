@@ -15,6 +15,7 @@ const createOrderSchema = z.object({
   paymentPreference: z.enum(['UPI', 'Cash']),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
   offerCode: z.string().trim().max(32).optional().nullable(),
+  restaurantId: z.string().uuid().optional().nullable(),
   items: z
     .array(
       z.object({
@@ -46,13 +47,64 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
         items,
         idempotencyKey,
         offerCode,
+        restaurantId: requestedRestaurantId,
       } = parsed.data;
 
-      // Enforce store opening hours (Asia/Kolkata)
-      const [{ data: hoursRows }, { data: settingsRow }] = await Promise.all([
-        supabaseAdmin.from('business_hours').select('*'),
-        supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
-      ]);
+      // Verify all ordered items belong to a single active restaurant
+      const productIds = Array.from(new Set(items.map((i) => i.productId)));
+      const { data: orderedProducts } = await supabaseAdmin
+        .from('products')
+        .select('id, restaurant_id, is_available')
+        .in('id', productIds);
+
+      const prodRestaurantIds = Array.from(
+        new Set((orderedProducts || []).map((p) => p.restaurant_id).filter(Boolean))
+      );
+      if (prodRestaurantIds.length > 1) {
+        return res.status(400).json({
+          error: 'Cannot mix items from multiple restaurants in one order',
+        });
+      }
+
+      const targetRestaurantId = requestedRestaurantId || prodRestaurantIds[0] || null;
+      if (
+        requestedRestaurantId &&
+        prodRestaurantIds.length === 1 &&
+        prodRestaurantIds[0] !== requestedRestaurantId
+      ) {
+        return res.status(400).json({
+          error: 'Selected items do not belong to the chosen restaurant',
+        });
+      }
+
+      if (targetRestaurantId) {
+        const { data: restaurantRow } = await supabaseAdmin
+          .from('restaurants')
+          .select('id, is_active')
+          .eq('id', targetRestaurantId)
+          .maybeSingle();
+        if (restaurantRow && restaurantRow.is_active === false) {
+          return res.status(403).json({ error: 'This restaurant is currently inactive' });
+        }
+      }
+
+      // Enforce store opening hours (Asia/Kolkata) per restaurant
+      let hoursQuery = supabaseAdmin.from('business_hours').select('*');
+      if (targetRestaurantId) hoursQuery = hoursQuery.eq('restaurant_id', targetRestaurantId);
+
+      const [{ data: hoursRows }, { data: restSettings }, { data: defaultSettings }] =
+        await Promise.all([
+          hoursQuery,
+          targetRestaurantId
+            ? supabaseAdmin
+                .from('business_settings')
+                .select('*')
+                .eq('restaurant_id', targetRestaurantId)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
+        ]);
+      const settingsRow = restSettings || defaultSettings || null;
       if (hoursRows && hoursRows.length > 0) {
         const status = evaluateBusinessStatus(hoursRows, settingsRow);
         if (!status.isOpen) {
@@ -72,6 +124,7 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
           p_items: items,
           p_idempotency_key: idempotencyKey || null,
           ...(offerCode ? { p_offer_code: offerCode } : {}),
+          ...(targetRestaurantId ? { p_restaurant_id: targetRestaurantId } : {}),
         }
       );
 
@@ -157,7 +210,22 @@ export function createOrdersRouter({ supabaseAdmin, jwtSecret }) {
         return res.status(404).json({ error: 'Order not found' });
       }
 
-      const pdfBuffer = await generateOrderReceiptBuffer(order, order.order_items || []);
+      let restaurant = null;
+      if (order.restaurant_id) {
+        const { data: rest } = await supabaseAdmin
+          .from('restaurants')
+          .select('id, name, slug, logo_path, contact_number, address')
+          .eq('id', order.restaurant_id)
+          .maybeSingle();
+        if (rest) {
+          const logoUrl = rest.logo_path
+            ? supabaseAdmin.storage.from('product-images').getPublicUrl(rest.logo_path)?.data?.publicUrl || null
+            : null;
+          restaurant = { ...rest, logoUrl };
+        }
+      }
+
+      const pdfBuffer = await generateOrderReceiptBuffer(order, order.order_items || [], restaurant);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
         'Content-Disposition',

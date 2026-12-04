@@ -20,6 +20,7 @@ import {
 import { FreshFruitsCard } from '../components/common/FreshFruitsCard';
 import { LoadingState } from '../components/common/LoadingState';
 import { ProductCard } from '../components/common/ProductCard';
+import { RestaurantSwitcher } from '../components/common/RestaurantSwitcher';
 import { SugarcaneSpotlight } from '../components/common/SugarcaneSpotlight';
 import { useMenu } from '../hooks/useMenu';
 import { useReducedMotion } from '../hooks/useReducedMotion';
@@ -90,6 +91,7 @@ export function HomePage() {
 
   return (
     <div>
+      <RestaurantSwitcher />
       {/* 1. ART-DIRECTED CINEMATIC HERO (Deep Black × Racing Red × Layered Food Photos) */}
       <section className="relative overflow-hidden bg-[#171717] text-[#F7F0E5]">
         <div

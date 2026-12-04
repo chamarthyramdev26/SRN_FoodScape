@@ -64,6 +64,17 @@ export function CartProvider({ children }) {
 
   const addItem = async (product, quantity = 1, selectedAddons = []) => {
     const selectedAddonIds = selectedAddons.map((a) => a.id);
+    const existingRestId = items.find((i) => i.restaurantId)?.restaurantId || null;
+    const incomingRestId = product.restaurantId || null;
+    let replaceCart = false;
+
+    if (existingRestId && incomingRestId && existingRestId !== incomingRestId) {
+      const ok = window.confirm(
+        'Your cart contains items from another restaurant. Clear your current cart and add this item instead?'
+      );
+      if (!ok) return;
+      replaceCart = true;
+    }
 
     if (isAuthenticated) {
       const data = await apiRequest('/api/cart/items', {
@@ -72,6 +83,7 @@ export function CartProvider({ children }) {
           productId: product.id,
           quantity,
           selectedAddonIds,
+          replaceCart,
         },
       });
       setItems(data.items || []);
@@ -84,18 +96,20 @@ export function CartProvider({ children }) {
     const unitPrice = Number(product.price) + addonsTotal;
 
     setItems((prev) => {
-      const existing = prev.find((item) => item.cartItemId === cartItemId);
+      const base = replaceCart ? [] : prev;
+      const existing = base.find((item) => item.cartItemId === cartItemId);
       const next = existing
-        ? prev.map((item) =>
+        ? base.map((item) =>
             item.cartItemId === cartItemId
               ? { ...item, quantity: item.quantity + quantity }
               : item
           )
         : [
-            ...prev,
+            ...base,
             {
               cartItemId,
               productId: product.id,
+              restaurantId: incomingRestId,
               name: product.name,
               category: product.category,
               isVeg: product.isVeg,

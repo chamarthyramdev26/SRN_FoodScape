@@ -5,25 +5,33 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 import { formatCurrency } from '../../utils/formatters';
 
 export function AdminCustomersPage() {
+  const { activeRestaurantParam } = useAdminAuth();
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [orders, setOrders] = useState([]);
 
   useEffect(() => {
-    const q = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
-    apiRequest(`/api/admin/customers${q}`)
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    if (activeRestaurantParam) params.set('restaurantId', activeRestaurantParam);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    apiRequest(`/api/admin/customers${qs}`)
       .then((d) => setCustomers(d.customers || []))
       .catch(() => {});
-  }, [search]);
+  }, [search, activeRestaurantParam]);
 
   const inspectCustomer = async (cust) => {
     setSelectedCustomer(cust);
-    const data = await apiRequest(`/api/admin/customers/${cust.id}/orders`);
+    const rq = activeRestaurantParam
+      ? `?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+      : '';
+    const data = await apiRequest(`/api/admin/customers/${cust.id}/orders${rq}`);
     setOrders(data.orders || []);
   };
 

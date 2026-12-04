@@ -5,9 +5,11 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 
 export function AdminReviewsPage() {
+  const { activeRestaurantParam } = useAdminAuth();
   const [reviews, setReviews] = useState([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -16,9 +18,10 @@ export function AdminReviewsPage() {
     const params = new URLSearchParams();
     if (statusFilter !== 'ALL') params.set('status', statusFilter);
     if (search.trim()) params.set('search', search.trim());
+    if (activeRestaurantParam) params.set('restaurantId', activeRestaurantParam);
     const data = await apiRequest(`/api/admin/reviews?${params.toString()}`);
     setReviews(data.reviews || []);
-  }, [statusFilter, search]);
+  }, [statusFilter, search, activeRestaurantParam]);
 
   useEffect(() => {
     load().catch(() => {});

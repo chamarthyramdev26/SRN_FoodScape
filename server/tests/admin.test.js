@@ -21,6 +21,7 @@ async function createAdminMockSupabase() {
   const staffId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const orderId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   const paymentId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const defaultRestaurantId = '99999999-9999-4999-8999-999999999999';
 
   const db = {
     admin_users: [
@@ -41,9 +42,17 @@ async function createAdminMockSupabase() {
         password_hash: staffHash,
       },
     ],
+    admin_restaurant_assignments: [
+      {
+        id: '77777777-7777-4777-8777-777777777777',
+        admin_id: staffId,
+        restaurant_id: defaultRestaurantId,
+      },
+    ],
     orders: [
       {
         id: orderId,
+        restaurant_id: defaultRestaurantId,
         order_code: 'SRN-20261202-0001',
         customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
         customer_name: 'Test Customer',
@@ -74,6 +83,7 @@ async function createAdminMockSupabase() {
     payments: [
       {
         id: paymentId,
+        restaurant_id: defaultRestaurantId,
         order_id: orderId,
         customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
         method: 'UPI',
@@ -84,12 +94,30 @@ async function createAdminMockSupabase() {
     ],
     products: [],
     categories: [],
-    restaurants: [{ id: '99999999-9999-4999-8999-999999999999', name: 'SRN FOODSCAPE', slug: 'srn-foodscape', is_default: true, is_active: true }],
-    daily_order_counters: [{ order_date: '2026-12-02', last_seq: 1, reset_generation: 0 }],
+    restaurants: [
+      {
+        id: defaultRestaurantId,
+        name: 'SRN FOODSCAPE',
+        slug: 'srn-foodscape',
+        contact_number: '9000000000',
+        address: 'VIT-AP Main Gate',
+        is_default: true,
+        is_active: true,
+      },
+    ],
+    daily_order_counters: [
+      { restaurant_id: defaultRestaurantId, order_date: '2026-12-02', last_seq: 1, reset_generation: 0 },
+    ],
+    business_hours: [],
+    business_settings: [],
+    offers: [],
+    announcements: [],
+    feedback: [],
     admin_audit_logs: [],
     admin_notifications: [
       {
         id: '12345678-1234-4123-8123-123456789012',
+        restaurant_id: defaultRestaurantId,
         order_id: orderId,
         order_code: 'SRN-20261202-0001',
         customer_name: 'Test Customer',
@@ -184,6 +212,12 @@ async function createAdminMockSupabase() {
           matched = matched.map((p) => ({
             ...p,
             orders: db.orders.find((o) => o.id === p.order_id) || null,
+          }));
+        }
+        if (state.table === 'admin_restaurant_assignments') {
+          matched = matched.map((a) => ({
+            ...a,
+            restaurants: db.restaurants.find((r) => r.id === a.restaurant_id) || null,
           }));
         }
         return { data: matched, error: null };
@@ -929,4 +963,121 @@ test('Owner-only Reset All Orders clears orders/counters while enforcing RBAC & 
   assert.ok(
     mockSupabase.db.admin_audit_logs.some((l) => l.action === 'ALL_ORDERS_RESET')
   );
+});
+
+test('Multi-restaurant management, Admin isolation (403 enforcement), and storefront scoping', async () => {
+  const mockSupabase = await createAdminMockSupabase();
+  const app = createApp({ supabaseAdmin: mockSupabase, jwtSecret: TEST_JWT_SECRET });
+
+  const ownerAgent = request.agent(app);
+  await ownerAgent.post('/api/admin/auth/login').send({
+    email: 'owner@srnfoodscape.in',
+    password: 'OwnerStrongPass123!',
+  });
+
+  // 1. Owner creates a second restaurant manually
+  const createRestRes = await ownerAgent.post('/api/admin/restaurants').send({
+    name: 'SRN Express Bowl',
+    description: 'Bowls and snacks',
+    contactNumber: '9876543210',
+    address: 'VIT-AP Food Street',
+    openingTime: '10:00',
+    closingTime: '21:00',
+    workingDays: [1, 2, 3, 4, 5],
+    isActive: true,
+  });
+  assert.equal(createRestRes.status, 201);
+  const restBId = createRestRes.body.restaurant.id;
+  const restAId = mockSupabase.db.restaurants[0].id;
+  assert.ok(restBId);
+  assert.equal(createRestRes.body.restaurant.name, 'SRN Express Bowl');
+
+  // 2. Non-owner Admin cannot create or edit restaurants (403)
+  const adminAAgent = request.agent(app);
+  await adminAAgent.post('/api/admin/auth/login').send({
+    email: 'staff@srnfoodscape.in',
+    password: 'StaffStrongPass123!',
+  });
+  const adminCreateRest = await adminAAgent.post('/api/admin/restaurants').send({
+    name: 'Unauthorized Rest',
+    contactNumber: '9876543211',
+    address: 'Somewhere',
+  });
+  assert.equal(adminCreateRest.status, 403);
+
+  // 3. Owner creates Admin B assigned ONLY to Restaurant B
+  const createAdminB = await ownerAgent.post('/api/admin/settings/staff').send({
+    fullName: 'Admin B',
+    email: 'adminb@srnfoodscape.in',
+    password: 'AdminBStrongPass123!',
+    assignedRestaurantIds: [restBId],
+  });
+  assert.equal(createAdminB.status, 201);
+  assert.deepEqual(createAdminB.body.staffMember.assignedRestaurantIds, [restBId]);
+
+  const adminBAgent = request.agent(app);
+  const adminBLogin = await adminBAgent.post('/api/admin/auth/login').send({
+    email: 'adminb@srnfoodscape.in',
+    password: 'AdminBStrongPass123!',
+  });
+  assert.equal(adminBLogin.status, 200);
+  assert.deepEqual(adminBLogin.body.admin.assignedRestaurantIds, [restBId]);
+
+  // 4. Add an order in Restaurant B
+  const orderBId = '22222222-2222-4222-8222-222222222222';
+  mockSupabase.db.orders.push({
+    id: orderBId,
+    restaurant_id: restBId,
+    order_code: 'SRN-150-04-001',
+    customer_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    customer_name: 'Rest B Customer',
+    customer_mobile: '9876500000',
+    pickup_location: 'VIT-AP Food Street',
+    payment_preference: 'Cash',
+    payment_status: 'PENDING',
+    order_status: 'RECEIVED',
+    subtotal: 150,
+    total_amount: 150,
+    ist_order_date: '2026-12-02',
+    created_at: new Date().toISOString(),
+  });
+
+  // 5. Admin A (assigned to Rest A) cannot view or mutate Rest B (403)
+  const adminAFetchB = await adminAAgent.get(`/api/admin/orders?date=2026-12-02&restaurantId=${restBId}`);
+  assert.equal(adminAFetchB.status, 403);
+
+  const adminAMutateB = await adminAAgent
+    .patch('/api/admin/orders/SRN-150-04-001/status')
+    .send({ status: 'COMPLETED' });
+  assert.equal(adminAMutateB.status, 403);
+
+  // 6. Admin B sees ONLY Restaurant B's order, NOT Restaurant A's order
+  const adminBOrders = await adminBAgent.get('/api/admin/orders?date=2026-12-02');
+  assert.equal(adminBOrders.status, 200);
+  assert.equal(adminBOrders.body.orders.length, 1);
+  assert.equal(adminBOrders.body.orders[0].order_code, 'SRN-150-04-001');
+
+  // Admin B cannot access Restaurant A (403)
+  const adminBFetchA = await adminBAgent.get(`/api/admin/orders?date=2026-12-02&restaurantId=${restAId}`);
+  assert.equal(adminBFetchA.status, 403);
+
+  // 7. Owner sees BOTH restaurants and can filter by either
+  const ownerAll = await ownerAgent.get('/api/admin/orders?date=2026-12-02');
+  assert.equal(ownerAll.status, 200);
+  assert.equal(ownerAll.body.orders.length, 2);
+
+  // 8. Customer storefront lists active restaurants & filters menu by restaurantId
+  const storeRes = await request(app).get('/api/store/restaurants');
+  assert.equal(storeRes.status, 200);
+  assert.equal(storeRes.body.restaurants.length, 2);
+
+  const statusB = await request(app).get(`/api/store/status?restaurantId=${restBId}`);
+  assert.equal(statusB.status, 200);
+  assert.equal(statusB.body.restaurant.name, 'SRN Express Bowl');
+  assert.equal(statusB.body.contact.primary, '9876543210');
+
+  // 9. Daily PDF for Restaurant B succeeds
+  const pdfB = await adminBAgent.get(`/api/admin/orders/daily-pdf?date=2026-12-02&restaurantId=${restBId}`);
+  assert.equal(pdfB.status, 200);
+  assert.equal(pdfB.headers['content-type'], 'application/pdf');
 });

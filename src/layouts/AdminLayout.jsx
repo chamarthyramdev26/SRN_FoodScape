@@ -40,7 +40,15 @@ const ADMIN_NAV = [
 ];
 
 export function AdminLayout() {
-  const { admin, loading, isAdminAuthenticated, logoutAdmin } = useAdminAuth();
+  const {
+    admin,
+    loading,
+    isAdminAuthenticated,
+    logoutAdmin,
+    restaurants,
+    selectedRestaurantId,
+    setSelectedRestaurantId,
+  } = useAdminAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   if (loading) {
@@ -55,9 +63,13 @@ export function AdminLayout() {
     return <Navigate to="/admin/login" replace />;
   }
 
+  const visibleNav = ADMIN_NAV.filter(
+    (item) => item.to !== '/admin/restaurants' || admin.isOwner
+  );
+
   const navContent = (
     <nav className="space-y-1 px-3 py-4" aria-label="Admin navigation">
-      {ADMIN_NAV.map((item) => {
+      {visibleNav.map((item) => {
         const Icon = item.icon;
         return (
           <NavLink
@@ -160,6 +172,32 @@ export function AdminLayout() {
             <Badge tone="gold">
               {admin.accountType || (admin.isOwner ? 'OWNER' : 'ADMIN')}
             </Badge>
+            {restaurants.length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <Store className="h-3.5 w-3.5 text-[#D71920] hidden sm:block" aria-hidden="true" />
+                <select
+                  aria-label="Filter by restaurant"
+                  value={selectedRestaurantId}
+                  onChange={(e) => setSelectedRestaurantId(e.target.value)}
+                  className="rounded-xl border border-[#171717]/15 bg-white px-2.5 py-1.5 text-xs font-bold text-[#171717] max-w-[190px] truncate"
+                >
+                  {(admin.isOwner || restaurants.length > 1) && (
+                    <option value="ALL">
+                      {admin.isOwner ? 'All Restaurants' : `All Assigned (${restaurants.length})`}
+                    </option>
+                  )}
+                  {restaurants.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              !admin.isOwner && (
+                <Badge tone="nonVeg">No Restaurant Assigned</Badge>
+              )
+            )}
           </div>
           <div className="flex items-center gap-3">
             <AdminNotificationBell />

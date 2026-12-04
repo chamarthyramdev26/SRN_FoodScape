@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { requireAdminAuth } from '../../middleware/adminAuth.js';
+import {
+  canAdminAccessRestaurant,
+  requireAdminAuth,
+} from '../../middleware/adminAuth.js';
 import { formatIstDateTime } from '../../utils/istTime.js';
 
 function formatNotification(row) {
@@ -31,11 +34,17 @@ export function createAdminNotificationsRouter({ supabaseAdmin, jwtSecret }) {
           if (!payload?.new) return;
           const formatted = formatNotification(payload.new);
           const dataLine = `event: new_order\ndata: ${JSON.stringify(formatted)}\n\n`;
-          for (const clientRes of sseClients) {
+          for (const client of sseClients) {
+            if (
+              payload.new.restaurant_id &&
+              !canAdminAccessRestaurant(client.admin, payload.new.restaurant_id)
+            ) {
+              continue;
+            }
             try {
-              clientRes.write(dataLine);
+              client.res.write(dataLine);
             } catch {
-              sseClients.delete(clientRes);
+              sseClients.delete(client);
             }
           }
         }
@@ -43,13 +52,23 @@ export function createAdminNotificationsRouter({ supabaseAdmin, jwtSecret }) {
       .subscribe();
   }
 
-  router.get('/', auth, async (_req, res) => {
+  router.get('/', auth, async (req, res) => {
     try {
-      const { data, error } = await supabaseAdmin
+      let query = supabaseAdmin
         .from('admin_notifications')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(50);
+
+      if (!req.admin.isOwner) {
+        const allowed = req.admin.assignedRestaurantIds || [];
+        if (allowed.length === 0) {
+          return res.json({ notifications: [], unreadCount: 0 });
+        }
+        query = query.in('restaurant_id', allowed);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         return res.status(500).json({ error: 'Failed to load admin notifications' });
@@ -73,20 +92,21 @@ export function createAdminNotificationsRouter({ supabaseAdmin, jwtSecret }) {
     res.flushHeaders?.();
 
     res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
-    sseClients.add(res);
+    const client = { res, admin: req.admin };
+    sseClients.add(client);
 
     const heartbeat = setInterval(() => {
       try {
         res.write(': keepalive\n\n');
       } catch {
         clearInterval(heartbeat);
-        sseClients.delete(res);
+        sseClients.delete(client);
       }
     }, 25000);
 
     req.on('close', () => {
       clearInterval(heartbeat);
-      sseClients.delete(res);
+      sseClients.delete(client);
     });
   });
 

@@ -5,9 +5,11 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 
 export function AdminHoursPage() {
+  const { activeRestaurantParam } = useAdminAuth();
   const [hours, setHours] = useState([]);
   const [manualOverride, setManualOverride] = useState('AUTO');
   const [closureReason, setClosureReason] = useState('');
@@ -16,9 +18,12 @@ export function AdminHoursPage() {
   const [message, setMessage] = useState('');
 
   const load = async () => {
+    const rq = activeRestaurantParam
+      ? `?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+      : '';
     const [hData, cData] = await Promise.all([
-      apiRequest('/api/admin/hours'),
-      apiRequest('/api/admin/counter'),
+      apiRequest(`/api/admin/hours${rq}`),
+      apiRequest(`/api/admin/counter${rq}`),
     ]);
     setHours(hData.hours || []);
     setManualOverride(hData.settings?.manual_override || 'AUTO');
@@ -29,14 +34,19 @@ export function AdminHoursPage() {
 
   useEffect(() => {
     load().catch(() => {});
-  }, []);
+  }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSaveHours = async (e) => {
     e.preventDefault();
     setMessage('');
     const data = await apiRequest('/api/admin/hours', {
       method: 'PUT',
-      body: { hours, manualOverride, closureReason },
+      body: {
+        hours,
+        manualOverride,
+        closureReason,
+        ...(activeRestaurantParam ? { restaurantId: activeRestaurantParam } : {}),
+      },
     });
     setLiveStatus(data.liveStatus);
     setMessage('Opening hours and store status saved (Asia/Kolkata).');

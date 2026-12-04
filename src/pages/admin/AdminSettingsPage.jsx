@@ -10,7 +10,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 
 export function AdminSettingsPage() {
-  const { admin } = useAdminAuth();
+  const { admin, restaurants, activeRestaurantParam } = useAdminAuth();
   const [staff, setStaff] = useState([]);
   const [logs, setLogs] = useState([]);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -32,19 +32,24 @@ export function AdminSettingsPage() {
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminMobile, setNewAdminMobile] = useState('');
   const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [newAdminRestaurantIds, setNewAdminRestaurantIds] = useState([]);
   const [creatingAdmin, setCreatingAdmin] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editMobile, setEditMobile] = useState('');
+  const [editRestaurantIds, setEditRestaurantIds] = useState([]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const load = async () => {
+    const contactUrl = activeRestaurantParam
+      ? `/api/admin/settings/contact?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+      : '/api/admin/settings/contact';
     const [sRes, lRes, cRes] = await Promise.all([
       apiRequest('/api/admin/settings/staff'),
       apiRequest('/api/admin/settings/audit-logs'),
-      apiRequest('/api/admin/settings/contact'),
+      apiRequest(contactUrl),
     ]);
     setStaff(sRes.staff || []);
     setLogs(lRes.logs || []);
@@ -57,7 +62,7 @@ export function AdminSettingsPage() {
 
   useEffect(() => {
     load().catch(() => {});
-  }, []);
+  }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleToggleBrowserNotif = async () => {
     if (browserNotifEnabled) {
@@ -107,6 +112,7 @@ export function AdminSettingsPage() {
         body: {
           primary: contactPrimary,
           secondary: contactSecondary,
+          ...(activeRestaurantParam ? { restaurantId: activeRestaurantParam } : {}),
         },
       });
       setContactPrimary(data.contact.primary);
@@ -165,12 +171,14 @@ export function AdminSettingsPage() {
           email: newAdminEmail,
           mobile: newAdminMobile.trim() || null,
           password: newAdminPassword,
+          assignedRestaurantIds: newAdminRestaurantIds,
         },
       });
       setNewAdminName('');
       setNewAdminEmail('');
       setNewAdminMobile('');
       setNewAdminPassword('');
+      setNewAdminRestaurantIds([]);
       setShowAddAdmin(false);
       setMessage('New Admin account created with its own login credentials.');
       await load();
@@ -186,6 +194,7 @@ export function AdminSettingsPage() {
     setEditName(member.full_name || '');
     setEditEmail(member.email || '');
     setEditMobile(member.mobile || '');
+    setEditRestaurantIds(member.assignedRestaurantIds || []);
   };
 
   const handleSaveEditAdmin = async (e, memberId) => {
@@ -199,6 +208,7 @@ export function AdminSettingsPage() {
           fullName: editName,
           email: editEmail,
           mobile: editMobile.trim() || null,
+          assignedRestaurantIds: editRestaurantIds,
         },
       });
       setEditingMemberId(null);
@@ -416,6 +426,42 @@ export function AdminSettingsPage() {
                   required
                 />
               </div>
+              {restaurants.length > 0 && (
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#5C554E] mb-1.5">
+                    Assign Restaurants
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {restaurants.map((r) => {
+                      const checked = newAdminRestaurantIds.includes(r.id);
+                      return (
+                        <label
+                          key={r.id}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                            checked
+                              ? 'border-[#D71920] bg-[#FDE8E9] text-[#D71920]'
+                              : 'border-[#171717]/15 bg-white text-[#5C554E]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setNewAdminRestaurantIds((prev) =>
+                                prev.includes(r.id)
+                                  ? prev.filter((id) => id !== r.id)
+                                  : [...prev, r.id]
+                              )
+                            }
+                            className="accent-[#D71920]"
+                          />
+                          {r.name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[11px] text-[#5C554E]">
                   Each Admin receives separate login credentials and audit logs.
@@ -456,6 +502,19 @@ export function AdminSettingsPage() {
                       Created: {m.istCreatedAt || 'N/A'} • Last Login:{' '}
                       {m.istLastLoginAt || 'Never'}
                     </p>
+                    {!m.isOwner && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {m.assignedRestaurants?.length > 0 ? (
+                          m.assignedRestaurants.map((r) => (
+                            <Badge key={r.id} tone="ivory">
+                              {r.name || r.id}
+                            </Badge>
+                          ))
+                        ) : (
+                          <Badge tone="nonVeg">No restaurants assigned</Badge>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {admin.isOwner && !m.isOwner && (
@@ -510,6 +569,42 @@ export function AdminSettingsPage() {
                       value={editMobile}
                       onChange={(e) => setEditMobile(e.target.value)}
                     />
+                    {restaurants.length > 0 && (
+                      <div className="sm:col-span-3">
+                        <p className="text-xs font-bold uppercase tracking-wider text-[#5C554E] mb-1.5">
+                          Assigned Restaurants
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {restaurants.map((r) => {
+                            const checked = editRestaurantIds.includes(r.id);
+                            return (
+                              <label
+                                key={r.id}
+                                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                                  checked
+                                    ? 'border-[#D71920] bg-[#FDE8E9] text-[#D71920]'
+                                    : 'border-[#171717]/15 bg-white text-[#5C554E]'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setEditRestaurantIds((prev) =>
+                                      prev.includes(r.id)
+                                        ? prev.filter((id) => id !== r.id)
+                                        : [...prev, r.id]
+                                    )
+                                  }
+                                  className="accent-[#D71920]"
+                                />
+                                {r.name}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     <div className="sm:col-span-3 flex justify-end gap-2">
                       <Button
                         type="button"

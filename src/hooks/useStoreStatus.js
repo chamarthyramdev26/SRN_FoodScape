@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useRestaurant } from '../context/RestaurantContext';
 import { apiRequest } from '../services/apiClient';
 
-export function useStoreStatus() {
+export function useStoreStatus(explicitRestaurantId = null) {
+  const { selectedRestaurantId } = useRestaurant();
+  const restaurantId = explicitRestaurantId || selectedRestaurantId;
+
+  const [restaurant, setRestaurant] = useState(null);
   const [businessStatus, setBusinessStatus] = useState(null);
   const [offers, setOffers] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
@@ -14,9 +19,11 @@ export function useStoreStatus() {
 
   useEffect(() => {
     let active = true;
-    apiRequest('/api/store/status')
+    const qs = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : '';
+    apiRequest(`/api/store/status${qs}`)
       .then((data) => {
         if (!active) return;
+        setRestaurant(data.restaurant || null);
         setBusinessStatus(data.businessStatus || null);
         setOffers(data.offers || []);
         setAnnouncements(data.announcements || []);
@@ -31,7 +38,7 @@ export function useStoreStatus() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [restaurantId]);
 
-  return { businessStatus, offers, announcements, contact, loading };
+  return { restaurant, businessStatus, offers, announcements, contact, loading };
 }

@@ -37,7 +37,7 @@ async function hydrateCart(supabaseAdmin, cartId) {
   const { data: rows, error } = await supabaseAdmin
     .from('cart_items')
     .select(
-      'id, product_id, quantity, selected_addon_ids, addon_signature, products(id, sku, name, price, is_veg, is_available, prep_time_mins, palette, addons)'
+      'id, product_id, quantity, selected_addon_ids, addon_signature, products(id, sku, restaurant_id, name, price, is_veg, is_available, prep_time_mins, palette, addons)'
     )
     .eq('cart_id', cartId)
     .order('created_at', { ascending: true });
@@ -48,10 +48,14 @@ async function hydrateCart(supabaseAdmin, cartId) {
   let subtotal = 0;
   let totalItems = 0;
   let estimatedPrepMins = 0;
+  let restaurantId = null;
 
   for (const row of rows || []) {
     const product = row.products;
     if (!product || !product.is_available) continue;
+    if (!restaurantId && product.restaurant_id) {
+      restaurantId = product.restaurant_id;
+    }
 
     const availableAddons = Array.isArray(product.addons) ? product.addons : [];
     const selectedAddons = availableAddons.filter((a) =>
@@ -73,6 +77,7 @@ async function hydrateCart(supabaseAdmin, cartId) {
       id: row.id,
       cartItemId: `${product.id}__${row.addon_signature}`,
       productId: product.id,
+      restaurantId: product.restaurant_id || null,
       sku: product.sku,
       name: product.name,
       isVeg: product.is_veg,
@@ -87,6 +92,7 @@ async function hydrateCart(supabaseAdmin, cartId) {
   }
 
   return {
+    restaurantId,
     items,
     totalItems,
     subtotal,
@@ -119,9 +125,10 @@ export function createCartRouter({ supabaseAdmin, jwtSecret }) {
       }
 
       const { productId, quantity, selectedAddonIds } = parsed.data;
+      const replaceCart = req.body?.replaceCart === true;
       const { data: product } = await supabaseAdmin
         .from('products')
-        .select('id, is_available, addons')
+        .select('id, restaurant_id, is_available, addons')
         .eq('id', productId)
         .maybeSingle();
 
@@ -139,6 +146,28 @@ export function createCartRouter({ supabaseAdmin, jwtSecret }) {
       const addonSignature = filteredAddons.join(',');
 
       const cart = await getOrCreateCart(supabaseAdmin, req.user.customerId);
+
+      // Prevent mixing items from different restaurants in one cart
+      if (product.restaurant_id) {
+        const { data: existingCartRows } = await supabaseAdmin
+          .from('cart_items')
+          .select('id, products(restaurant_id)')
+          .eq('cart_id', cart.id);
+
+        const conflict = (existingCartRows || []).some(
+          (row) => row.products?.restaurant_id && row.products.restaurant_id !== product.restaurant_id
+        );
+        if (conflict) {
+          if (replaceCart) {
+            await supabaseAdmin.from('cart_items').delete().eq('cart_id', cart.id);
+          } else {
+            return res.status(409).json({
+              code: 'RESTAURANT_CONFLICT',
+              error: 'Your cart contains items from another restaurant. Clear cart to switch restaurants.',
+            });
+          }
+        }
+      }
 
       const { data: existingItem } = await supabaseAdmin
         .from('cart_items')

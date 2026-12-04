@@ -26,10 +26,10 @@ function drawTableHeader(doc, y) {
 }
 
 /**
- * Generates a branded SRN FOODSCAPE restaurant bill PDF receipt buffer
+ * Generates a branded restaurant bill PDF receipt buffer
  * from verified database order data.
  */
-export function generateOrderReceiptBuffer(order, items = []) {
+export function generateOrderReceiptBuffer(order, items = [], restaurant = null) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 48 });
     const chunks = [];
@@ -37,6 +37,11 @@ export function generateOrderReceiptBuffer(order, items = []) {
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
+
+    const brandName = (restaurant?.name || 'SRN FOODSCAPE').toUpperCase();
+    const contactLine = restaurant?.contact_number
+      ? `Contact: ${restaurant.contact_number}${restaurant.address ? ` • ${restaurant.address}` : ''}`
+      : 'BIG FLAVOURS. BOLD REFRESHMENT.';
 
     // 1. HEADER (Racing Red full-width band)
     doc.rect(0, 0, doc.page.width, 108).fill('#D71920');
@@ -52,7 +57,7 @@ export function generateOrderReceiptBuffer(order, items = []) {
       .fillColor('#FFFFFF')
       .font('Helvetica-Bold')
       .fontSize(22)
-      .text('SRN FOODSCAPE', textX, 26);
+      .text(brandName, textX, 26);
 
     doc
       .fillColor('#E9B84C')
@@ -64,7 +69,7 @@ export function generateOrderReceiptBuffer(order, items = []) {
       .fillColor('#F7F0E5')
       .font('Helvetica')
       .fontSize(8.5)
-      .text('BIG FLAVOURS. BOLD REFRESHMENT.', textX, 70);
+      .text(contactLine, textX, 70, { width: 250 });
 
     doc
       .fillColor('#FFFFFF')

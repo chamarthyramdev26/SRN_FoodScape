@@ -6,6 +6,7 @@ import { Card } from '../../components/common/Card';
 import { FoodArtwork } from '../../components/common/FoodArtwork';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest, getApiBaseUrl } from '../../services/apiClient';
 import { formatCurrency } from '../../utils/formatters';
 
@@ -25,6 +26,7 @@ const EMPTY_FORM = {
 };
 
 export function AdminMenuPage() {
+  const { activeRestaurantParam, restaurants } = useAdminAuth();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -34,9 +36,15 @@ export function AdminMenuPage() {
 
   const loadData = useCallback(async () => {
     try {
+      const rq = activeRestaurantParam
+        ? `&restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+        : '';
+      const cq = activeRestaurantParam
+        ? `?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+        : '';
       const [pRes, cRes] = await Promise.all([
-        apiRequest('/api/admin/products?includeArchived=true'),
-        apiRequest('/api/admin/categories'),
+        apiRequest(`/api/admin/products?includeArchived=true${rq}`),
+        apiRequest(`/api/admin/categories${cq}`),
       ]);
       setProducts(pRes.products || []);
       setCategories(cRes.categories || []);
@@ -46,7 +54,7 @@ export function AdminMenuPage() {
     } catch (err) {
       setError(err.message || 'Failed to load catalog');
     }
-  }, [form.categoryId]);
+  }, [form.categoryId, activeRestaurantParam]);
 
   useEffect(() => {
     loadData();
@@ -83,6 +91,11 @@ export function AdminMenuPage() {
       isFeatured: Boolean(form.isFeatured),
       badge: form.badge.trim() || null,
       addons: parseAddons(form.addonsText),
+      ...(activeRestaurantParam
+        ? { restaurantId: activeRestaurantParam }
+        : restaurants[0]?.id
+        ? { restaurantId: restaurants[0].id }
+        : {}),
     };
 
     try {

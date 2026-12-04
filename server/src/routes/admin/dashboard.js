@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { requireAdminAuth } from '../../middleware/adminAuth.js';
+import {
+  requireAdminAuth,
+  resolveAdminRestaurantScope,
+} from '../../middleware/adminAuth.js';
 import { getIstNowParts } from '../../utils/businessHours.js';
 import { computePrepTiming } from '../../utils/prepTiming.js';
 
@@ -13,27 +16,69 @@ export function createAdminDashboardRouter({ supabaseAdmin, jwtSecret }) {
         ? req.query.range
         : 'daily';
 
+      const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+      if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
       const { isoDate: todayIst } = getIstNowParts();
+
+      let ordQuery = supabaseAdmin
+        .from('orders')
+        .select('id, order_code, restaurant_id, customer_name, customer_mobile, total_amount, order_status, payment_status, payment_preference, ist_order_date, preparation_started_at, ready_at, actual_prep_seconds, estimated_prep_min_minutes, estimated_prep_max_minutes, created_at')
+        .order('created_at', { ascending: false });
+      let prodQuery = supabaseAdmin
+        .from('products')
+        .select('id, name, restaurant_id, is_available, is_archived');
+      let payQuery = supabaseAdmin
+        .from('payments')
+        .select('id, restaurant_id, status, method, amount');
+
+      if (scope.mode === 'ONE') {
+        ordQuery = ordQuery.eq('restaurant_id', scope.restaurantId);
+        prodQuery = prodQuery.eq('restaurant_id', scope.restaurantId);
+        payQuery = payQuery.eq('restaurant_id', scope.restaurantId);
+      } else if (scope.mode === 'MANY') {
+        if (scope.restaurantIds.length === 0) {
+          return res.json({
+            kpis: {
+              todayOrders: 0,
+              totalOrders: 0,
+              todayRevenue: 0,
+              totalRevenue: 0,
+              pendingPaymentsCount: 0,
+              pendingPaymentsAmount: 0,
+              completedOrders: 0,
+              cancelledOrders: 0,
+              activeProducts: 0,
+            },
+            bestSellingProducts: [],
+            popularProducts: [],
+            recentOrders: [],
+            statusSummary: {},
+            paymentSummary: { UPI: { count: 0, amount: 0 }, Cash: { count: 0, amount: 0 }, PENDING: 0, PAID: 0 },
+            salesChart: [],
+            restaurantComparison: [],
+            range,
+          });
+        }
+        ordQuery = ordQuery.in('restaurant_id', scope.restaurantIds);
+        prodQuery = prodQuery.in('restaurant_id', scope.restaurantIds);
+        payQuery = payQuery.in('restaurant_id', scope.restaurantIds);
+      }
 
       const [
         { data: orders, error: ordErr },
         { data: orderItems, error: itemErr },
         { data: products, error: prodErr },
         { data: payments, error: payErr },
+        { data: restaurants },
       ] = await Promise.all([
-        supabaseAdmin
-          .from('orders')
-          .select('id, order_code, customer_name, customer_mobile, total_amount, order_status, payment_status, payment_preference, ist_order_date, preparation_started_at, ready_at, actual_prep_seconds, estimated_prep_min_minutes, estimated_prep_max_minutes, created_at')
-          .order('created_at', { ascending: false }),
+        ordQuery,
         supabaseAdmin
           .from('order_items')
           .select('order_id, product_id, product_name_snapshot, quantity, line_total'),
-        supabaseAdmin
-          .from('products')
-          .select('id, name, is_available, is_archived'),
-        supabaseAdmin
-          .from('payments')
-          .select('id, status, method, amount'),
+        prodQuery,
+        payQuery,
+        supabaseAdmin.from('restaurants').select('id, name, slug, is_active'),
       ]);
 
       if (ordErr || itemErr || prodErr || payErr) {
@@ -41,6 +86,8 @@ export function createAdminDashboardRouter({ supabaseAdmin, jwtSecret }) {
       }
 
       const allOrders = orders || [];
+      const scopedOrderIds = new Set(allOrders.map((o) => o.id));
+      const scopedOrderItems = (orderItems || []).filter((oi) => scopedOrderIds.has(oi.order_id));
       const nonCancelled = allOrders.filter((o) => o.order_status !== 'CANCELLED');
       const todayOrders = allOrders.filter((o) => o.ist_order_date === todayIst);
       const todayNonCancelled = todayOrders.filter((o) => o.order_status !== 'CANCELLED');
@@ -117,7 +164,7 @@ export function createAdminDashboardRouter({ supabaseAdmin, jwtSecret }) {
         allOrders.filter((o) => o.order_status === 'CANCELLED').map((o) => o.id)
       );
       const productSalesMap = {};
-      for (const item of orderItems || []) {
+      for (const item of scopedOrderItems) {
         if (cancelledIds.has(item.order_id)) continue;
         const key = item.product_id || item.product_name_snapshot;
         if (!productSalesMap[key]) {
@@ -183,6 +230,23 @@ export function createAdminDashboardRouter({ supabaseAdmin, jwtSecret }) {
         .sort((a, b) => a.label.localeCompare(b.label))
         .slice(-14);
 
+      const restaurantComparison = req.admin.isOwner
+        ? (restaurants || []).map((r) => {
+            const rOrders = allOrders.filter((o) => o.restaurant_id === r.id);
+            const rRev = rOrders
+              .filter((o) => o.order_status !== 'CANCELLED')
+              .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+            return {
+              id: r.id,
+              name: r.name,
+              slug: r.slug,
+              isActive: r.is_active,
+              totalOrders: rOrders.length,
+              revenue: Number(rRev.toFixed(2)),
+            };
+          })
+        : [];
+
       return res.json({
         kpis: {
           todayOrders: todayOrders.length,
@@ -208,6 +272,7 @@ export function createAdminDashboardRouter({ supabaseAdmin, jwtSecret }) {
         statusSummary,
         paymentSummary,
         salesChart,
+        restaurantComparison,
         range,
       });
     } catch (err) {

@@ -66,6 +66,17 @@ export function createAdminAuthRouter({ supabaseAdmin, jwtSecret }) {
       const normalizedRole = isOwner ? 'owner' : 'admin';
       const accountType = isOwner ? 'OWNER' : 'ADMIN';
 
+      let assignedRestaurantIds = null;
+      if (!isOwner) {
+        const { data: assignRows, error: assignErr } = await supabaseAdmin
+          .from('admin_restaurant_assignments')
+          .select('restaurant_id')
+          .eq('admin_id', admin.id);
+        assignedRestaurantIds = assignErr
+          ? []
+          : (assignRows || []).map((r) => r.restaurant_id);
+      }
+
       const token = signAdminToken(
         {
           adminId: admin.id,
@@ -92,6 +103,7 @@ export function createAdminAuthRouter({ supabaseAdmin, jwtSecret }) {
           role: normalizedRole,
           accountType,
           isOwner,
+          assignedRestaurantIds,
         },
       });
     } catch (err) {

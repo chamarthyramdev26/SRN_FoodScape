@@ -5,9 +5,11 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 
 export function AdminAnnouncementsPage() {
+  const { activeRestaurantParam, restaurants } = useAdminAuth();
   const [announcements, setAnnouncements] = useState([]);
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
@@ -16,13 +18,16 @@ export function AdminAnnouncementsPage() {
   const [expiresAt, setExpiresAt] = useState('');
 
   const load = async () => {
-    const data = await apiRequest('/api/admin/announcements');
+    const rq = activeRestaurantParam
+      ? `?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+      : '';
+    const data = await apiRequest(`/api/admin/announcements${rq}`);
     setAnnouncements(data.announcements || []);
   };
 
   useEffect(() => {
     load().catch(() => {});
-  }, []);
+  }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -34,6 +39,11 @@ export function AdminAnnouncementsPage() {
         type,
         displayMode,
         expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        ...(activeRestaurantParam
+          ? { restaurantId: activeRestaurantParam }
+          : restaurants[0]?.id
+          ? { restaurantId: restaurants[0].id }
+          : {}),
       },
     });
     setTitle('');

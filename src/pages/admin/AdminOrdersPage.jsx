@@ -31,7 +31,7 @@ function getTodayIstKey() {
 }
 
 export function AdminOrdersPage() {
-  const { admin } = useAdminAuth();
+  const { admin, activeRestaurantParam } = useAdminAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const targetOrderCode = searchParams.get('order');
 
@@ -69,6 +69,7 @@ export function AdminOrdersPage() {
     try {
       const params = new URLSearchParams();
       if (selectedDate) params.set('date', selectedDate);
+      if (activeRestaurantParam) params.set('restaurantId', activeRestaurantParam);
       if (statusFilter !== 'ALL') params.set('status', statusFilter);
       if (paymentStatusFilter !== 'ALL') params.set('paymentStatus', paymentStatusFilter);
       if (paymentMethodFilter !== 'ALL') params.set('paymentMethod', paymentMethodFilter);
@@ -109,6 +110,7 @@ export function AdminOrdersPage() {
     }
   }, [
     selectedDate,
+    activeRestaurantParam,
     statusFilter,
     paymentStatusFilter,
     paymentMethodFilter,
@@ -159,8 +161,10 @@ export function AdminOrdersPage() {
     setActionNotice('');
     setDownloadingPdf(true);
     try {
+      const pdfParams = new URLSearchParams({ date: selectedDate });
+      if (activeRestaurantParam) pdfParams.set('restaurantId', activeRestaurantParam);
       const res = await fetch(
-        `${getApiBaseUrl()}/api/admin/orders/daily-pdf?date=${encodeURIComponent(selectedDate)}`,
+        `${getApiBaseUrl()}/api/admin/orders/daily-pdf?${pdfParams.toString()}`,
         { credentials: 'include' }
       );
       if (!res.ok) {

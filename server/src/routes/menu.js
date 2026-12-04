@@ -12,6 +12,7 @@ function formatProductRow(product, categorySlugMap, supabaseAdmin) {
   return {
     id: product.id,
     sku: product.sku,
+    restaurantId: product.restaurant_id || null,
     name: product.name,
     category: categorySlugMap[product.category_id] || 'snacks',
     price: Number(product.price),
@@ -36,22 +37,29 @@ function formatProductRow(product, categorySlugMap, supabaseAdmin) {
 export function createMenuRouter({ supabaseAdmin }) {
   const router = Router();
 
-  router.get('/', async (_req, res) => {
+  router.get('/', async (req, res) => {
     try {
+      const restaurantId = req.query.restaurantId ? String(req.query.restaurantId) : null;
+
+      let catQuery = supabaseAdmin
+        .from('categories')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+      let prodQuery = supabaseAdmin
+        .from('products')
+        .select('*')
+        .eq('is_available', true)
+        .eq('is_archived', false)
+        .order('is_featured', { ascending: false });
+
+      if (restaurantId) {
+        catQuery = catQuery.eq('restaurant_id', restaurantId);
+        prodQuery = prodQuery.eq('restaurant_id', restaurantId);
+      }
+
       const [{ data: categories, error: catErr }, { data: products, error: prodErr }] =
-        await Promise.all([
-          supabaseAdmin
-            .from('categories')
-            .select('*')
-            .eq('is_active', true)
-            .order('sort_order', { ascending: true }),
-          supabaseAdmin
-            .from('products')
-            .select('*')
-            .eq('is_available', true)
-            .eq('is_archived', false)
-            .order('is_featured', { ascending: false }),
-        ]);
+        await Promise.all([catQuery, prodQuery]);
 
       if (catErr || prodErr) {
         return res.status(500).json({ error: 'Failed to load menu from Supabase' });

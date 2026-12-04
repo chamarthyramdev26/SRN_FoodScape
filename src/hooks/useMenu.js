@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useRestaurant } from '../context/RestaurantContext';
 import { apiRequest } from '../services/apiClient';
 
-export function useMenu() {
+export function useMenu(explicitRestaurantId = null) {
+  const { selectedRestaurantId } = useRestaurant();
+  const restaurantId = explicitRestaurantId || selectedRestaurantId;
+
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -10,7 +14,8 @@ export function useMenu() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    apiRequest('/api/menu')
+    const qs = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : '';
+    apiRequest(`/api/menu${qs}`)
       .then((data) => {
         if (!active) return;
         setCategories(data.categories || []);
@@ -28,7 +33,7 @@ export function useMenu() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [restaurantId]);
 
-  return { categories, products, loading, error };
+  return { categories, products, loading, error, restaurantId };
 }

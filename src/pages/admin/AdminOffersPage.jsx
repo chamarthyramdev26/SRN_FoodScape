@@ -5,9 +5,11 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 
 export function AdminOffersPage() {
+  const { activeRestaurantParam, restaurants } = useAdminAuth();
   const [offers, setOffers] = useState([]);
   const [title, setTitle] = useState('');
   const [code, setCode] = useState('');
@@ -18,13 +20,16 @@ export function AdminOffersPage() {
   const [error, setError] = useState('');
 
   const load = async () => {
-    const data = await apiRequest('/api/admin/offers');
+    const rq = activeRestaurantParam
+      ? `?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+      : '';
+    const data = await apiRequest(`/api/admin/offers${rq}`);
     setOffers(data.offers || []);
   };
 
   useEffect(() => {
     load().catch((e) => setError(e.message));
-  }, []);
+  }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -40,6 +45,11 @@ export function AdminOffersPage() {
           minOrderAmount: Number(minOrderAmount || 0),
           expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
           isActive: true,
+          ...(activeRestaurantParam
+            ? { restaurantId: activeRestaurantParam }
+            : restaurants[0]?.id
+            ? { restaurantId: restaurants[0].id }
+            : {}),
         },
       });
       setTitle('');

@@ -10,12 +10,15 @@ import {
 import { Input } from '../components/common/Input';
 import { LoadingState } from '../components/common/LoadingState';
 import { ProductCard } from '../components/common/ProductCard';
+import { RestaurantSwitcher } from '../components/common/RestaurantSwitcher';
 import { SugarcaneSpotlight } from '../components/common/SugarcaneSpotlight';
+import { useRestaurant } from '../context/RestaurantContext';
 import { useMenu } from '../hooks/useMenu';
 
 export function MenuPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('category') || 'all';
+  const { selectedRestaurant } = useRestaurant();
   const { categories, products, loading, error } = useMenu();
 
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
@@ -72,7 +75,7 @@ export function MenuPage() {
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#E9B84C]">
-              SRN FOODSCAPE • VIT-AP Main Gate
+              {selectedRestaurant?.name || 'SRN FOODSCAPE'} • {selectedRestaurant?.address || 'VIT-AP Main Gate'}
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-black text-white mt-1">
               Explore Our Menu
@@ -86,6 +89,7 @@ export function MenuPage() {
       </section>
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-7">
+        <RestaurantSwitcher compact />
         {error && (
           <div
             role="alert"

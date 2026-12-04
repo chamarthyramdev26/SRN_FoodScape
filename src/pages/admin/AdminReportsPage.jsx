@@ -3,18 +3,24 @@ import { Download } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest, getApiBaseUrl } from '../../services/apiClient';
 import { formatCurrency } from '../../utils/formatters';
 
 export function AdminReportsPage() {
+  const { activeRestaurantParam } = useAdminAuth();
   const [period, setPeriod] = useState('daily');
   const [report, setReport] = useState(null);
 
+  const rq = activeRestaurantParam
+    ? `&restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+    : '';
+
   useEffect(() => {
-    apiRequest(`/api/admin/reports?period=${period}`)
+    apiRequest(`/api/admin/reports?period=${period}${rq}`)
       .then(setReport)
       .catch(() => {});
-  }, [period]);
+  }, [period, rq]);
 
   return (
     <div className="space-y-6">
@@ -39,7 +45,7 @@ export function AdminReportsPage() {
               ))}
             </div>
             <a
-              href={`${getApiBaseUrl()}/api/admin/reports/export.csv?period=${period}`}
+              href={`${getApiBaseUrl()}/api/admin/reports/export.csv?period=${period}${rq}`}
               target="_blank"
               rel="noreferrer"
             >

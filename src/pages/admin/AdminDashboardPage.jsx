@@ -13,10 +13,12 @@ import { Badge } from '../../components/common/Badge';
 import { Card } from '../../components/common/Card';
 import { LoadingState } from '../../components/common/LoadingState';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest } from '../../services/apiClient';
 import { formatCurrency } from '../../utils/formatters';
 
 export function AdminDashboardPage() {
+  const { activeRestaurantParam } = useAdminAuth();
   const [range, setRange] = useState('daily');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -24,14 +26,17 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     setLoading(true);
-    apiRequest(`/api/admin/dashboard?range=${range}`)
+    const qs = activeRestaurantParam
+      ? `range=${range}&restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+      : `range=${range}`;
+    apiRequest(`/api/admin/dashboard?${qs}`)
       .then((res) => {
         setData(res);
         setError('');
       })
       .catch((err) => setError(err.message || 'Failed to load dashboard'))
       .finally(() => setLoading(false));
-  }, [range]);
+  }, [range, activeRestaurantParam]);
 
   if (loading && !data) {
     return <LoadingState label="Loading live dashboard KPIs..." count={4} />;

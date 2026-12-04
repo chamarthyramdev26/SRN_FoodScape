@@ -6,19 +6,50 @@ const AdminAuthContext = createContext(null);
 export function AdminAuthProvider({ children }) {
   const [admin, setAdmin] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [restaurants, setRestaurants] = useState([]);
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState('ALL');
+
+  const refreshRestaurants = useCallback(async (activeAdmin = admin) => {
+    if (!activeAdmin) {
+      setRestaurants([]);
+      return [];
+    }
+    try {
+      const data = await apiRequest('/api/admin/restaurants');
+      const list = data.restaurants || [];
+      setRestaurants(list);
+      setSelectedRestaurantId((prev) => {
+        if (activeAdmin.isOwner) {
+          if (prev === 'ALL' || list.some((r) => r.id === prev)) return prev;
+          return 'ALL';
+        }
+        if (list.length === 1) return list[0].id;
+        if (prev === 'ALL' || list.some((r) => r.id === prev)) return prev;
+        return list[0]?.id || 'ALL';
+      });
+      return list;
+    } catch {
+      return [];
+    }
+  }, [admin]);
 
   const refreshAdmin = useCallback(async () => {
     try {
       const data = await apiRequest('/api/admin/auth/me');
-      setAdmin(data.admin || null);
-      return data.admin || null;
+      const nextAdmin = data.admin || null;
+      setAdmin(nextAdmin);
+      if (nextAdmin) {
+        await refreshRestaurants(nextAdmin);
+      }
+      return nextAdmin;
     } catch {
       setAdmin(null);
+      setRestaurants([]);
       return null;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     refreshAdmin();
@@ -30,6 +61,7 @@ export function AdminAuthProvider({ children }) {
       body: { email, password },
     });
     setAdmin(data.admin);
+    await refreshRestaurants(data.admin);
     return data.admin;
   };
 
@@ -38,8 +70,13 @@ export function AdminAuthProvider({ children }) {
       await apiRequest('/api/admin/auth/logout', { method: 'POST' });
     } finally {
       setAdmin(null);
+      setRestaurants([]);
+      setSelectedRestaurantId('ALL');
     }
   };
+
+  const activeRestaurantParam =
+    selectedRestaurantId && selectedRestaurantId !== 'ALL' ? selectedRestaurantId : null;
 
   return (
     <AdminAuthContext.Provider
@@ -47,6 +84,11 @@ export function AdminAuthProvider({ children }) {
         admin,
         loading,
         isAdminAuthenticated: Boolean(admin),
+        restaurants,
+        selectedRestaurantId,
+        setSelectedRestaurantId,
+        activeRestaurantParam,
+        refreshRestaurants,
         loginAdmin,
         logoutAdmin,
         refreshAdmin,

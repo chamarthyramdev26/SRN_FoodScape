@@ -38,6 +38,17 @@ export function requireAdminAuth(supabaseAdmin, jwtSecretOverride) {
       const isOwner = admin.role === 'owner';
       const normalizedRole = isOwner ? 'owner' : 'admin';
 
+      let assignedRestaurantIds = null;
+      if (!isOwner) {
+        const { data: assignRows, error: assignErr } = await supabaseAdmin
+          .from('admin_restaurant_assignments')
+          .select('restaurant_id')
+          .eq('admin_id', admin.id);
+        assignedRestaurantIds = assignErr
+          ? []
+          : (assignRows || []).map((r) => r.restaurant_id);
+      }
+
       req.admin = {
         id: admin.id,
         email: admin.email,
@@ -45,6 +56,7 @@ export function requireAdminAuth(supabaseAdmin, jwtSecretOverride) {
         role: normalizedRole,
         accountType: isOwner ? 'OWNER' : 'ADMIN',
         isOwner,
+        assignedRestaurantIds,
       };
       return next();
     } catch {
@@ -60,6 +72,46 @@ export function requireOwner(req, res, next) {
     });
   }
   return next();
+}
+
+export function canAdminAccessRestaurant(admin, restaurantId) {
+  if (!admin) return false;
+  if (admin.isOwner) return true;
+  if (!restaurantId) return false;
+  return (admin.assignedRestaurantIds || []).includes(restaurantId);
+}
+
+/**
+ * Resolves the permitted restaurant filter for an admin request.
+ * Returns:
+ * - { mode: 'ALL' } (Owner requesting all restaurants)
+ * - { mode: 'ONE', restaurantId } (Single validated restaurant)
+ * - { mode: 'MANY', restaurantIds } (Admin's assigned restaurants)
+ * - { errorStatus: 403, error } (Unauthorized restaurant access attempt)
+ */
+export function resolveAdminRestaurantScope(admin, requestedRestaurantId) {
+  const reqId =
+    requestedRestaurantId && requestedRestaurantId !== 'ALL'
+      ? String(requestedRestaurantId).trim()
+      : null;
+
+  if (admin.isOwner) {
+    if (reqId) return { mode: 'ONE', restaurantId: reqId };
+    return { mode: 'ALL' };
+  }
+
+  const allowed = admin.assignedRestaurantIds || [];
+  if (reqId) {
+    if (!allowed.includes(reqId)) {
+      return {
+        errorStatus: 403,
+        error: 'Forbidden: you are not assigned to this restaurant',
+      };
+    }
+    return { mode: 'ONE', restaurantId: reqId };
+  }
+
+  return { mode: 'MANY', restaurantIds: allowed };
 }
 
 export async function recordAuditLog(

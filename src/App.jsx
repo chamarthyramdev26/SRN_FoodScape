@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AdminAuthProvider } from './context/AdminAuthContext';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
+import { RestaurantProvider } from './context/RestaurantContext';
 import { AppRoutes } from './routes/AppRoutes';
 
 function App() {
@@ -12,11 +13,13 @@ function App() {
       <MotionConfig reducedMotion="user">
         <AdminAuthProvider>
           <AuthProvider>
-            <CartProvider>
-              <BrowserRouter>
-                <AppRoutes />
-              </BrowserRouter>
-            </CartProvider>
+            <RestaurantProvider>
+              <CartProvider>
+                <BrowserRouter>
+                  <AppRoutes />
+                </BrowserRouter>
+              </CartProvider>
+            </RestaurantProvider>
           </AuthProvider>
         </AdminAuthProvider>
       </MotionConfig>

@@ -9,6 +9,7 @@ import { Input } from '../components/common/Input';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useRestaurant } from '../context/RestaurantContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useStoreStatus } from '../hooks/useStoreStatus';
 import { apiRequest } from '../services/apiClient';
@@ -20,7 +21,9 @@ export function CheckoutPage() {
   const navigate = useNavigate();
   const { customer, isAuthenticated } = useAuth();
   const { items, subtotal, setLastOrder, hydrateFromServer } = useCart();
-  const { businessStatus } = useStoreStatus();
+  const { selectedRestaurant } = useRestaurant();
+  const cartRestaurantId = items.find((i) => i.restaurantId)?.restaurantId || selectedRestaurant?.id || null;
+  const { businessStatus } = useStoreStatus(cartRestaurantId);
   const prefersReduced = useReducedMotion();
 
   const [customerName, setCustomerName] = useState(customer?.name || '');
@@ -102,6 +105,7 @@ export function CheckoutPage() {
         customerMobile: customerMobile.trim(),
         paymentPreference,
         idempotencyKey,
+        ...(cartRestaurantId ? { restaurantId: cartRestaurantId } : {}),
         ...(offerCode.trim() ? { offerCode: offerCode.trim().toUpperCase() } : {}),
         items: items.map((i) => ({
           productId: i.productId,

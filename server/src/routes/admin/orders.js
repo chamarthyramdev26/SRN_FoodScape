@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { recordAuditLog, requireAdminAuth, requireOwner } from '../../middleware/adminAuth.js';
+import {
+  canAdminAccessRestaurant,
+  recordAuditLog,
+  requireAdminAuth,
+  requireOwner,
+  resolveAdminRestaurantScope,
+} from '../../middleware/adminAuth.js';
 import { generateDailyOrdersPdfBuffer } from '../../utils/dailyOrdersPdf.js';
 import {
   formatIstDateLabel,
@@ -85,15 +91,43 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
 
   router.get('/', auth, async (req, res) => {
     try {
-      const { date, status, paymentStatus, paymentMethod, search, sort } = req.query;
+      const { date, status, paymentStatus, paymentMethod, search, sort, restaurantId } = req.query;
+      const scope = resolveAdminRestaurantScope(req.admin, restaurantId);
+      if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
 
-      const { data: allOrders, error } = await supabaseAdmin
+      let query = supabaseAdmin
         .from('orders')
         .select('*, order_items(*)')
         .order('created_at', { ascending: false })
         .limit(1000);
 
+      if (scope.mode === 'ONE') {
+        query = query.eq('restaurant_id', scope.restaurantId);
+      } else if (scope.mode === 'MANY') {
+        if (scope.restaurantIds.length === 0) {
+          const todayIst = getIstDateKey();
+          return res.json({
+            orders: [],
+            selectedDate: date || todayIst,
+            todayDate: todayIst,
+            availableDates: [{ ...formatIstDateLabel(todayIst), orderCount: 0, isToday: true }],
+            summary: computeDailySummary([]),
+          });
+        }
+        query = query.in('restaurant_id', scope.restaurantIds);
+      }
+
+      const [{ data: allOrders, error }, { data: restaurants }] = await Promise.all([
+        query,
+        supabaseAdmin.from('restaurants').select('id, name, slug, contact_number, logo_path'),
+      ]);
+
       if (error) return res.status(500).json({ error: 'Failed to load orders' });
+
+      const restaurantMap = {};
+      for (const r of restaurants || []) {
+        restaurantMap[r.id] = r;
+      }
 
       const todayIst = getIstDateKey();
       const dateCounts = new Map();
@@ -153,7 +187,10 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
             o.customer_mobile.includes(q)
           );
         })
-        .map(formatAdminOrder);
+        .map((o) => ({
+          ...formatAdminOrder(o),
+          restaurantName: restaurantMap[o.restaurant_id]?.name || 'SRN FOODSCAPE',
+        }));
 
       formatted.sort((a, b) => {
         if (sort === 'oldest') {
@@ -191,11 +228,30 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
         return res.status(400).json({ error: 'Valid YYYY-MM-DD date is required' });
       }
 
-      const { data: allOrders, error } = await supabaseAdmin
+      const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+      if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
+      let query = supabaseAdmin
         .from('orders')
         .select('*, order_items(*)')
         .order('created_at', { ascending: true })
         .limit(1000);
+
+      if (scope.mode === 'ONE') {
+        query = query.eq('restaurant_id', scope.restaurantId);
+      } else if (scope.mode === 'MANY') {
+        if (scope.restaurantIds.length === 0) {
+          return res.status(404).json({
+            error: `No orders found for ${formatIstDateLabel(requestedDate).fullDateLabel}.`,
+          });
+        }
+        query = query.in('restaurant_id', scope.restaurantIds);
+      }
+
+      const [{ data: allOrders, error }, { data: restaurants }] = await Promise.all([
+        query,
+        supabaseAdmin.from('restaurants').select('id, name, contact_number, address, logo_path'),
+      ]);
 
       if (error) return res.status(500).json({ error: 'Failed to load orders for PDF' });
 
@@ -209,11 +265,17 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
         });
       }
 
+      const selectedRestaurant =
+        scope.mode === 'ONE'
+          ? (restaurants || []).find((r) => r.id === scope.restaurantId) || null
+          : null;
+
       const summary = computeDailySummary(ordersForDate);
       const { fullDateLabel } = formatIstDateLabel(requestedDate);
       const pdfBuffer = await generateDailyOrdersPdfBuffer({
         dateKey: requestedDate,
         dateLabel: fullDateLabel,
+        restaurant: selectedRestaurant,
         orders: ordersForDate,
         summary,
       });
@@ -288,6 +350,9 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
       .maybeSingle();
 
     if (error || !order) return res.status(404).json({ error: 'Order not found' });
+    if (order.restaurant_id && !canAdminAccessRestaurant(req.admin, order.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: order belongs to an unassigned restaurant' });
+    }
     return res.json({ order: formatAdminOrder(order) });
   });
 
@@ -310,6 +375,9 @@ export function createAdminOrdersRouter({ supabaseAdmin, jwtSecret }) {
         .maybeSingle();
 
       if (fetchErr || !order) return res.status(404).json({ error: 'Order not found' });
+      if (order.restaurant_id && !canAdminAccessRestaurant(req.admin, order.restaurant_id)) {
+        return res.status(403).json({ error: 'Forbidden: order belongs to an unassigned restaurant' });
+      }
 
       const allowed = ALLOWED_STATUS_TRANSITIONS[order.order_status] || [];
       if (!allowed.includes(nextStatus)) {

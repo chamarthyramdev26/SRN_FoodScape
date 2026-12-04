@@ -2,9 +2,11 @@ import argon2 from 'argon2';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  canAdminAccessRestaurant,
   recordAuditLog,
   requireAdminAuth,
   requireOwner,
+  resolveAdminRestaurantScope,
 } from '../../middleware/adminAuth.js';
 import { evaluateBusinessStatus, getIstNowParts } from '../../utils/businessHours.js';
 import { formatIstDateTime } from '../../utils/istTime.js';
@@ -20,6 +22,7 @@ const offerSchema = z.object({
   startsAt: z.string().optional(),
   expiresAt: z.string().optional().nullable(),
   isActive: z.boolean().default(true),
+  restaurantId: z.string().uuid().optional().nullable(),
 });
 
 const announcementSchema = z.object({
@@ -30,25 +33,69 @@ const announcementSchema = z.object({
   startsAt: z.string().optional(),
   expiresAt: z.string().optional().nullable(),
   isActive: z.boolean().default(true),
+  restaurantId: z.string().uuid().optional().nullable(),
 });
 
 export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   const router = Router();
   const auth = requireAdminAuth(supabaseAdmin, jwtSecret);
-  // Every authenticated Admin has full access to all operations modules
+  // Every authenticated Admin has full access to their assigned restaurants
   const managerOrOwner = (_req, _res, next) => next();
+
+  function applyScope(query, scope, col = 'restaurant_id') {
+    if (scope.mode === 'ONE') return query.eq(col, scope.restaurantId);
+    if (scope.mode === 'MANY') {
+      if (!scope.restaurantIds.length) return query.in(col, ['00000000-0000-0000-0000-000000000000']);
+      return query.in(col, scope.restaurantIds);
+    }
+    return query;
+  }
+
+  async function resolveDefaultRestaurantId() {
+    const { data } = await supabaseAdmin
+      .from('restaurants')
+      .select('id')
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    return data?.id || null;
+  }
+
+  async function resolveTargetRestaurant(admin, requestedId) {
+    if (requestedId) {
+      if (!canAdminAccessRestaurant(admin, requestedId)) {
+        return { errorStatus: 403, error: 'Forbidden: you do not have access to this restaurant' };
+      }
+      return { restaurantId: requestedId };
+    }
+    if (!admin.isOwner) {
+      const firstAssigned = (admin.assignedRestaurantIds || [])[0] || null;
+      if (!firstAssigned) {
+        return { errorStatus: 403, error: 'No restaurants assigned to your admin account' };
+      }
+      return { restaurantId: firstAssigned };
+    }
+    const defaultId = await resolveDefaultRestaurantId();
+    return { restaurantId: defaultId };
+  }
 
   // --- 1. CUSTOMERS (never expose MPIN hashes or auth secrets) ---
   router.get('/customers', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
     const search = String(req.query.search || '').trim().toLowerCase();
+    let ordersQuery = supabaseAdmin
+      .from('orders')
+      .select('id, customer_id, total_amount, order_status, restaurant_id');
+    ordersQuery = applyScope(ordersQuery, scope);
+
     const [{ data: customers, error }, { data: orders }] = await Promise.all([
       supabaseAdmin
         .from('customers')
         .select('id, full_name, mobile, email, preferred_payment, created_at')
         .order('created_at', { ascending: false }),
-      supabaseAdmin
-        .from('orders')
-        .select('id, customer_id, total_amount, order_status'),
+      ordersQuery,
     ]);
 
     if (error) return res.status(500).json({ error: 'Failed to load customers' });
@@ -66,6 +113,7 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
 
     const list = (customers || [])
       .filter((c) => {
+        if (scope.mode !== 'ALL' && !stats[c.id]) return false;
         if (!search) return true;
         return (
           c.full_name.toLowerCase().includes(search) ||
@@ -88,11 +136,17 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.get('/customers/:id/orders', auth, async (req, res) => {
-    const { data, error } = await supabaseAdmin
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
+    let query = supabaseAdmin
       .from('orders')
       .select('*, order_items(*)')
       .eq('customer_id', req.params.id)
       .order('created_at', { ascending: false });
+    query = applyScope(query, scope);
+
+    const { data, error } = await query;
 
     if (error) return res.status(500).json({ error: 'Failed to load customer orders' });
     return res.json({
@@ -104,11 +158,17 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   // --- 2. OFFERS ---
-  router.get('/offers', auth, async (_req, res) => {
-    const { data, error } = await supabaseAdmin
+  router.get('/offers', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
+    let query = supabaseAdmin
       .from('offers')
       .select('*')
       .order('created_at', { ascending: false });
+    query = applyScope(query, scope);
+
+    const { data, error } = await query;
     if (error) return res.status(500).json({ error: 'Failed to load offers' });
     return res.json({ offers: data || [] });
   });
@@ -125,6 +185,9 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
       return res.status(400).json({ error: 'Percentage discount cannot exceed 100%' });
     }
 
+    const target = await resolveTargetRestaurant(req.admin, o.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+
     const { data, error } = await supabaseAdmin
       .from('offers')
       .insert({
@@ -138,6 +201,7 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
         starts_at: o.startsAt || new Date().toISOString(),
         expires_at: o.expiresAt || null,
         is_active: o.isActive,
+        restaurant_id: target.restaurantId,
       })
       .select('*')
       .single();
@@ -147,11 +211,22 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     }
     await recordAuditLog(supabaseAdmin, req.admin, 'OFFER_CREATED', 'offers', data.id, {
       code: data.code,
+      restaurantId: target.restaurantId,
     });
     return res.status(201).json({ offer: data });
   });
 
   router.patch('/offers/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingOffer } = await supabaseAdmin
+      .from('offers')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingOffer) return res.status(404).json({ error: 'Offer not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingOffer.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: you do not have access to this restaurant' });
+    }
+
     const parsed = offerSchema.partial().safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'Invalid offer update' });
@@ -184,6 +259,16 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.delete('/offers/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingOffer } = await supabaseAdmin
+      .from('offers')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingOffer) return res.status(404).json({ error: 'Offer not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingOffer.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: you do not have access to this restaurant' });
+    }
+
     const { error } = await supabaseAdmin.from('offers').delete().eq('id', req.params.id);
     if (error) return res.status(400).json({ error: 'Failed to delete offer' });
     await recordAuditLog(supabaseAdmin, req.admin, 'OFFER_DELETED', 'offers', req.params.id);
@@ -191,24 +276,40 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   // --- 3. OPENING & CLOSING HOURS (Asia/Kolkata) ---
-  router.get('/hours', auth, async (_req, res) => {
-    const [{ data: hours }, { data: settings }] = await Promise.all([
-      supabaseAdmin.from('business_hours').select('*').order('day_of_week'),
+  router.get('/hours', auth, async (req, res) => {
+    const target = await resolveTargetRestaurant(req.admin, req.query.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+    const restaurantId = target.restaurantId;
+
+    let hoursQuery = supabaseAdmin.from('business_hours').select('*').order('day_of_week');
+    if (restaurantId) hoursQuery = hoursQuery.eq('restaurant_id', restaurantId);
+
+    const [{ data: hours }, { data: restSettings }, { data: defaultSettings }] = await Promise.all([
+      hoursQuery,
+      restaurantId
+        ? supabaseAdmin.from('business_settings').select('*').eq('restaurant_id', restaurantId).maybeSingle()
+        : Promise.resolve({ data: null }),
       supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
     ]);
+
+    const settings = restSettings || defaultSettings || { manual_override: 'AUTO', special_holidays: [] };
     return res.json({
+      restaurantId,
       hours: hours || [],
-      settings: settings || { manual_override: 'AUTO', special_holidays: [] },
+      settings,
       liveStatus: evaluateBusinessStatus(hours || [], settings),
     });
   });
 
   router.put('/hours', auth, managerOrOwner, async (req, res) => {
-    const { hours, manualOverride, closureReason, specialHolidays } = req.body || {};
+    const { hours, manualOverride, closureReason, specialHolidays, restaurantId: bodyRestId } = req.body || {};
+    const target = await resolveTargetRestaurant(req.admin, bodyRestId || req.query.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+    const restaurantId = target.restaurantId;
 
     if (Array.isArray(hours)) {
       for (const h of hours) {
-        await supabaseAdmin
+        let q = supabaseAdmin
           .from('business_hours')
           .update({
             is_open: Boolean(h.is_open),
@@ -217,6 +318,8 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
             updated_at: new Date().toISOString(),
           })
           .eq('day_of_week', h.day_of_week);
+        if (restaurantId) q = q.eq('restaurant_id', restaurantId);
+        await q;
       }
     }
 
@@ -232,21 +335,53 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
       if (closureReason !== undefined) updates.closure_reason = closureReason;
       if (Array.isArray(specialHolidays)) updates.special_holidays = specialHolidays;
 
-      await supabaseAdmin
-        .from('business_settings')
-        .upsert({ id: 'default', ...updates }, { onConflict: 'id' });
+      if (restaurantId) {
+        const { data: existingSettings } = await supabaseAdmin
+          .from('business_settings')
+          .select('id')
+          .eq('restaurant_id', restaurantId)
+          .maybeSingle();
+
+        if (existingSettings) {
+          await supabaseAdmin
+            .from('business_settings')
+            .update(updates)
+            .eq('id', existingSettings.id);
+        } else {
+          await supabaseAdmin
+            .from('business_settings')
+            .upsert({ id: restaurantId, restaurant_id: restaurantId, ...updates }, { onConflict: 'id' });
+        }
+
+        const restPatch = {};
+        if (updates.manual_override) restPatch.manual_override = updates.manual_override;
+        if (updates.closure_reason !== undefined) restPatch.closure_reason = updates.closure_reason;
+        if (Object.keys(restPatch).length) {
+          await supabaseAdmin.from('restaurants').update(restPatch).eq('id', restaurantId);
+        }
+      } else {
+        await supabaseAdmin
+          .from('business_settings')
+          .upsert({ id: 'default', ...updates }, { onConflict: 'id' });
+      }
     }
 
+    let hoursQuery = supabaseAdmin.from('business_hours').select('*').order('day_of_week');
+    if (restaurantId) hoursQuery = hoursQuery.eq('restaurant_id', restaurantId);
     const [{ data: updatedHours }, { data: updatedSettings }] = await Promise.all([
-      supabaseAdmin.from('business_hours').select('*').order('day_of_week'),
-      supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
+      hoursQuery,
+      restaurantId
+        ? supabaseAdmin.from('business_settings').select('*').eq('restaurant_id', restaurantId).maybeSingle()
+        : supabaseAdmin.from('business_settings').select('*').eq('id', 'default').maybeSingle(),
     ]);
 
-    await recordAuditLog(supabaseAdmin, req.admin, 'BUSINESS_HOURS_UPDATED', 'business_settings', 'default', {
+    await recordAuditLog(supabaseAdmin, req.admin, 'BUSINESS_HOURS_UPDATED', 'business_settings', restaurantId || 'default', {
       manualOverride: updatedSettings?.manual_override,
+      restaurantId,
     });
 
     return res.json({
+      restaurantId,
       hours: updatedHours || [],
       settings: updatedSettings,
       liveStatus: evaluateBusinessStatus(updatedHours || [], updatedSettings),
@@ -254,11 +389,17 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   // --- 4. ANNOUNCEMENTS ---
-  router.get('/announcements', auth, async (_req, res) => {
-    const { data, error } = await supabaseAdmin
+  router.get('/announcements', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
+    let query = supabaseAdmin
       .from('announcements')
       .select('*')
       .order('created_at', { ascending: false });
+    query = applyScope(query, scope);
+
+    const { data, error } = await query;
     if (error) return res.status(500).json({ error: 'Failed to load announcements' });
     return res.json({ announcements: data || [] });
   });
@@ -271,6 +412,9 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
       });
     }
     const a = parsed.data;
+    const target = await resolveTargetRestaurant(req.admin, a.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+
     const { data, error } = await supabaseAdmin
       .from('announcements')
       .insert({
@@ -281,6 +425,7 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
         starts_at: a.startsAt || new Date().toISOString(),
         expires_at: a.expiresAt || null,
         is_active: a.isActive,
+        restaurant_id: target.restaurantId,
       })
       .select('*')
       .single();
@@ -288,11 +433,23 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     if (error || !data) {
       return res.status(400).json({ error: error?.message || 'Failed to publish announcement' });
     }
-    await recordAuditLog(supabaseAdmin, req.admin, 'ANNOUNCEMENT_CREATED', 'announcements', data.id);
+    await recordAuditLog(supabaseAdmin, req.admin, 'ANNOUNCEMENT_CREATED', 'announcements', data.id, {
+      restaurantId: target.restaurantId,
+    });
     return res.status(201).json({ announcement: data });
   });
 
   router.patch('/announcements/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingAnn } = await supabaseAdmin
+      .from('announcements')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingAnn) return res.status(404).json({ error: 'Announcement not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingAnn.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: you do not have access to this restaurant' });
+    }
+
     const parsed = announcementSchema.partial().safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid announcement update' });
     const a = parsed.data;
@@ -317,6 +474,16 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.delete('/announcements/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingAnn } = await supabaseAdmin
+      .from('announcements')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingAnn) return res.status(404).json({ error: 'Announcement not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingAnn.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: you do not have access to this restaurant' });
+    }
+
     const { error } = await supabaseAdmin
       .from('announcements')
       .delete()
@@ -327,15 +494,20 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   // --- 5. DAILY ORDER COUNTER (midnight IST reset + safe manual reset) ---
-  router.get('/counter', auth, async (_req, res) => {
+  router.get('/counter', auth, async (req, res) => {
+    const target = await resolveTargetRestaurant(req.admin, req.query.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+
     const { isoDate: todayIst } = getIstNowParts();
-    const { data } = await supabaseAdmin
+    let q = supabaseAdmin
       .from('daily_order_counters')
       .select('*')
-      .eq('order_date', todayIst)
-      .maybeSingle();
+      .eq('order_date', todayIst);
+    if (target.restaurantId) q = q.eq('restaurant_id', target.restaurantId);
+    const { data } = await q.maybeSingle();
 
     return res.json({
+      restaurantId: target.restaurantId,
       istDate: todayIst,
       lastSeq: data?.last_seq || 0,
       resetGeneration: data?.reset_generation || 0,
@@ -347,36 +519,44 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     if (req.body?.confirm !== true) {
       return res.status(400).json({ error: 'Explicit confirmation is required to reset daily counter' });
     }
+    const target = await resolveTargetRestaurant(req.admin, req.body?.restaurantId || req.query.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+
     const { isoDate: todayIst } = getIstNowParts();
-    const { data: existing } = await supabaseAdmin
+    let existingQuery = supabaseAdmin
       .from('daily_order_counters')
       .select('*')
-      .eq('order_date', todayIst)
-      .maybeSingle();
+      .eq('order_date', todayIst);
+    if (target.restaurantId) existingQuery = existingQuery.eq('restaurant_id', target.restaurantId);
+    const { data: existing } = await existingQuery.maybeSingle();
 
     const nextGen = (existing?.reset_generation || 0) + 1;
+    const upsertRow = {
+      order_date: todayIst,
+      last_seq: 0,
+      reset_generation: nextGen,
+      updated_at: new Date().toISOString(),
+    };
+    if (target.restaurantId) upsertRow.restaurant_id = target.restaurantId;
+
     const { data, error } = await supabaseAdmin
       .from('daily_order_counters')
-      .upsert(
-        {
-          order_date: todayIst,
-          last_seq: 0,
-          reset_generation: nextGen,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'order_date' }
-      )
+      .upsert(upsertRow, {
+        onConflict: target.restaurantId ? 'restaurant_id,order_date' : 'order_date',
+      })
       .select('*')
       .single();
 
     if (error) return res.status(500).json({ error: 'Failed to reset daily counter' });
 
     await recordAuditLog(supabaseAdmin, req.admin, 'DAILY_COUNTER_RESET', 'daily_order_counters', todayIst, {
+      restaurantId: target.restaurantId,
       previousSeq: existing?.last_seq || 0,
       resetGeneration: nextGen,
     });
 
     return res.json({
+      restaurantId: target.restaurantId,
       istDate: todayIst,
       lastSeq: data.last_seq,
       resetGeneration: data.reset_generation,
@@ -385,11 +565,15 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
 
   // --- 6. REVIEWS MODERATION ---
   router.get('/reviews', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
     const { status, search } = req.query;
     let query = supabaseAdmin
       .from('feedback')
       .select('*, products(name), orders(order_code)')
       .order('created_at', { ascending: false });
+    query = applyScope(query, scope);
 
     if (status && status !== 'ALL') {
       query = query.eq('status', status);
@@ -424,6 +608,9 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
       .maybeSingle();
 
     if (findErr || !existing) return res.status(404).json({ error: 'Review not found' });
+    if (!canAdminAccessRestaurant(req.admin, existing.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: you do not have access to this restaurant' });
+    }
 
     const updates = {};
     if (['PENDING', 'APPROVED', 'HIDDEN'].includes(status)) {
@@ -458,6 +645,16 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.delete('/reviews/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existing } = await supabaseAdmin
+      .from('feedback')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existing) return res.status(404).json({ error: 'Review not found' });
+    if (!canAdminAccessRestaurant(req.admin, existing.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: you do not have access to this restaurant' });
+    }
+
     const { error } = await supabaseAdmin.from('feedback').delete().eq('id', req.params.id);
     if (error) return res.status(400).json({ error: 'Failed to delete review' });
     await recordAuditLog(supabaseAdmin, req.admin, 'REVIEW_DELETED', 'feedback', req.params.id);
@@ -465,25 +662,31 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   // --- 7. REPORTS & ANALYTICS + CSV EXPORT ---
-  async function buildReport(period) {
+  async function buildReport(period, scope) {
     const { isoDate: todayIst } = getIstNowParts();
     const daysBack = period === 'monthly' ? 30 : period === 'weekly' ? 7 : 1;
     const cutoffDate = new Date(`${todayIst}T00:00:00Z`);
     cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (daysBack - 1));
     const cutoffStr = cutoffDate.toISOString().slice(0, 10);
 
+    let ordersQuery = supabaseAdmin
+      .from('orders')
+      .select('*')
+      .gte('ist_order_date', cutoffStr)
+      .order('created_at', { ascending: false });
+    ordersQuery = applyScope(ordersQuery, scope);
+
+    let productsQuery = supabaseAdmin
+      .from('products')
+      .select('id, category_id, restaurant_id, categories(name)');
+    productsQuery = applyScope(productsQuery, scope);
+
     const [{ data: orders }, { data: orderItems }, { data: products }] = await Promise.all([
-      supabaseAdmin
-        .from('orders')
-        .select('*')
-        .gte('ist_order_date', cutoffStr)
-        .order('created_at', { ascending: false }),
+      ordersQuery,
       supabaseAdmin
         .from('order_items')
         .select('order_id, product_id, product_name_snapshot, quantity, line_total'),
-      supabaseAdmin
-        .from('products')
-        .select('id, category_id, categories(name)'),
+      productsQuery,
     ]);
 
     const list = orders || [];
@@ -565,18 +768,24 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
   }
 
   router.get('/reports', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
     const period = ['daily', 'weekly', 'monthly'].includes(req.query.period)
       ? req.query.period
       : 'daily';
-    const report = await buildReport(period);
+    const report = await buildReport(period, scope);
     return res.json(report);
   });
 
   router.get('/reports/export.csv', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
     const period = ['daily', 'weekly', 'monthly'].includes(req.query.period)
       ? req.query.period
       : 'daily';
-    const report = await buildReport(period);
+    const report = await buildReport(period, scope);
 
     const header = [
       'Order Code',
@@ -618,23 +827,41 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     return digits;
   }
 
-  router.get('/settings/contact', auth, async (_req, res) => {
+  router.get('/settings/contact', auth, async (req, res) => {
+    const target = await resolveTargetRestaurant(req.admin, req.query.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+    const restaurantId = target.restaurantId;
+
+    const { data: rest } = restaurantId
+      ? await supabaseAdmin
+          .from('restaurants')
+          .select('id, name, contact_number, secondary_contact_number, is_demo_contact')
+          .eq('id', restaurantId)
+          .maybeSingle()
+      : { data: null };
+
     const { data: settings } = await supabaseAdmin
       .from('business_settings')
       .select('contact_number, secondary_contact_number, is_demo_contact, updated_at')
-      .eq('id', 'default')
+      .eq(restaurantId ? 'restaurant_id' : 'id', restaurantId || 'default')
       .maybeSingle();
 
+    const source = rest || settings;
     return res.json({
+      restaurantId,
       contact: {
-        primary: settings?.contact_number || '9000000000',
-        secondary: settings?.secondary_contact_number || '',
-        isDemoContact: settings?.is_demo_contact ?? true,
+        primary: source?.contact_number || '9000000000',
+        secondary: source?.secondary_contact_number || '',
+        isDemoContact: source?.is_demo_contact ?? true,
       },
     });
   });
 
   router.put('/settings/contact', auth, managerOrOwner, async (req, res) => {
+    const target = await resolveTargetRestaurant(req.admin, req.body?.restaurantId || req.query.restaurantId);
+    if (target.errorStatus) return res.status(target.errorStatus).json({ error: target.error });
+    const restaurantId = target.restaurantId;
+
     const primary = normalizeIndianMobile(req.body?.primary);
     const rawSecondary = String(req.body?.secondary || '').trim();
     const secondary = rawSecondary ? normalizeIndianMobile(rawSecondary) : null;
@@ -651,11 +878,24 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     }
 
     const isDemo = primary === '9000000000';
+    if (restaurantId) {
+      await supabaseAdmin
+        .from('restaurants')
+        .update({
+          contact_number: primary,
+          secondary_contact_number: secondary,
+          is_demo_contact: isDemo,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', restaurantId);
+    }
+
     const { data, error } = await supabaseAdmin
       .from('business_settings')
       .upsert(
         {
-          id: 'default',
+          id: restaurantId || 'default',
+          ...(restaurantId ? { restaurant_id: restaurantId } : {}),
           contact_number: primary,
           secondary_contact_number: secondary,
           is_demo_contact: isDemo,
@@ -675,11 +915,12 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
       req.admin,
       'BUSINESS_CONTACT_UPDATED',
       'business_settings',
-      'default',
-      { primary, secondary }
+      restaurantId || 'default',
+      { primary, secondary, restaurantId }
     );
 
     return res.json({
+      restaurantId,
       contact: {
         primary: data.contact_number,
         secondary: data.secondary_contact_number || '',
@@ -708,6 +949,7 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     email: z.string().trim().email('Valid email address is required'),
     mobile: z.string().trim().max(15).optional().nullable(),
     password: z.string().min(10, 'Password must be at least 10 characters'),
+    assignedRestaurantIds: z.array(z.string().uuid()).optional().default([]),
   });
 
   const updateAdminSchema = z.object({
@@ -715,29 +957,70 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
     email: z.string().trim().email('Valid email address is required').optional(),
     mobile: z.string().trim().max(15).optional().nullable(),
     isActive: z.boolean().optional(),
+    assignedRestaurantIds: z.array(z.string().uuid()).optional(),
   });
 
-  const formatAdminMember = (row) => {
+  const formatAdminMember = (row, assignmentsByAdmin = {}) => {
     const isOwner = row.role === 'owner';
+    const assigned = assignmentsByAdmin[row.id] || [];
     return {
       ...row,
       role: isOwner ? 'owner' : 'admin',
       accountType: isOwner ? 'OWNER' : 'ADMIN',
       isOwner,
       mobile: row.mobile || '',
+      assignedRestaurantIds: isOwner ? [] : assigned.map((r) => r.id),
+      assignedRestaurants: isOwner ? [] : assigned,
       istCreatedAt: row.created_at ? formatIstDateTime(row.created_at) : null,
       istLastLoginAt: row.last_login_at ? formatIstDateTime(row.last_login_at) : null,
     };
   };
 
+  async function loadAssignmentsMap() {
+    const { data } = await supabaseAdmin
+      .from('admin_restaurant_assignments')
+      .select('admin_id, restaurant_id, restaurants(id, name, slug, is_active)');
+    const map = {};
+    for (const row of data || []) {
+      if (!map[row.admin_id]) map[row.admin_id] = [];
+      if (row.restaurants) {
+        map[row.admin_id].push(row.restaurants);
+      } else if (row.restaurant_id) {
+        map[row.admin_id].push({ id: row.restaurant_id });
+      }
+    }
+    return map;
+  }
+
+  async function syncAdminAssignments(adminId, restaurantIds, assignedBy) {
+    await supabaseAdmin
+      .from('admin_restaurant_assignments')
+      .delete()
+      .eq('admin_id', adminId);
+    const uniqueIds = Array.from(new Set((restaurantIds || []).filter(Boolean)));
+    if (uniqueIds.length > 0) {
+      await supabaseAdmin.from('admin_restaurant_assignments').insert(
+        uniqueIds.map((rid) => ({
+          admin_id: adminId,
+          restaurant_id: rid,
+          assigned_by: assignedBy || null,
+        }))
+      );
+    }
+    return uniqueIds;
+  }
+
   router.get('/settings/staff', auth, async (_req, res) => {
-    const { data, error } = await supabaseAdmin
-      .from('admin_users')
-      .select('id, email, full_name, role, is_active, last_login_at, created_at')
-      .order('created_at', { ascending: true });
+    const [{ data, error }, assignmentsMap] = await Promise.all([
+      supabaseAdmin
+        .from('admin_users')
+        .select('id, email, full_name, role, is_active, last_login_at, created_at')
+        .order('created_at', { ascending: true }),
+      loadAssignmentsMap(),
+    ]);
     if (error) return res.status(500).json({ error: 'Failed to load admin accounts' });
     const list = (data || [])
-      .map(formatAdminMember)
+      .map((r) => formatAdminMember(r, assignmentsMap))
       .sort((a, b) => Number(b.isOwner) - Number(a.isOwner));
     return res.json({ staff: list });
   });
@@ -810,17 +1093,29 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
       return res.status(400).json({ error: insertRes.error?.message || 'Failed to create admin account' });
     }
 
+    const assignedIds = await syncAdminAssignments(
+      insertRes.data.id,
+      parsed.data.assignedRestaurantIds,
+      req.admin.id
+    );
+    const assignmentsMap = await loadAssignmentsMap();
+
     await recordAuditLog(
       supabaseAdmin,
       req.admin,
       'ADMIN_ACCOUNT_CREATED',
       'admin_users',
       insertRes.data.id,
-      { email: insertRes.data.email, fullName: insertRes.data.full_name, accountType: 'ADMIN' }
+      {
+        email: insertRes.data.email,
+        fullName: insertRes.data.full_name,
+        accountType: 'ADMIN',
+        assignedRestaurantIds: assignedIds,
+      }
     );
 
     return res.status(201).json({
-      staffMember: formatAdminMember(insertRes.data),
+      staffMember: formatAdminMember(insertRes.data, assignmentsMap),
     });
   });
 
@@ -883,8 +1178,19 @@ export function createAdminOperationsRouter({ supabaseAdmin, jwtSecret }) {
         .single();
 
       if (error || !data) return res.status(400).json({ error: 'Failed to update admin account' });
-      await recordAuditLog(supabaseAdmin, req.admin, 'ADMIN_ACCOUNT_UPDATED', 'admin_users', data.id, updates);
-      return res.json({ staffMember: formatAdminMember(data) });
+
+      if (parsed.data.assignedRestaurantIds !== undefined && target.role !== 'owner') {
+        await syncAdminAssignments(data.id, parsed.data.assignedRestaurantIds, req.admin.id);
+      }
+      const assignmentsMap = await loadAssignmentsMap();
+
+      await recordAuditLog(supabaseAdmin, req.admin, 'ADMIN_ACCOUNT_UPDATED', 'admin_users', data.id, {
+        ...updates,
+        ...(parsed.data.assignedRestaurantIds !== undefined
+          ? { assignedRestaurantIds: parsed.data.assignedRestaurantIds }
+          : {}),
+      });
+      return res.json({ staffMember: formatAdminMember(data, assignmentsMap) });
     }
   );
 

@@ -107,6 +107,10 @@ function createMockSupabase() {
         state.filters.push((row) => row[col] === val);
         return builder;
       },
+      in(col, vals) {
+        state.filters.push((row) => vals.includes(row[col]));
+        return builder;
+      },
       or(expr) {
         state.orFilter = expr;
         return builder;

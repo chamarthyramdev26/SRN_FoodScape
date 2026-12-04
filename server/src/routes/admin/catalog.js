@@ -2,8 +2,11 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import {
+  canAdminAccessRestaurant,
   recordAuditLog,
   requireAdminAuth,
+  requireOwner,
+  resolveAdminRestaurantScope,
 } from '../../middleware/adminAuth.js';
 
 const upload = multer({
@@ -54,9 +57,18 @@ const categorySchema = z.object({
 });
 
 const restaurantSchema = z.object({
-  name: z.string().trim().min(2),
-  slug: z.string().trim().min(2).regex(/^[a-z0-9-]+$/),
+  name: z.string().trim().min(2, 'Restaurant name is required'),
+  slug: z.string().trim().min(2).regex(/^[a-z0-9-]+$/).optional(),
   description: z.string().trim().optional().default(''),
+  contactNumber: z.string().trim().optional().nullable(),
+  secondaryContactNumber: z.string().trim().optional().nullable(),
+  address: z.string().trim().optional().default('VIT-AP Main Gate'),
+  openingTime: z.string().trim().optional().default('08:00'),
+  closingTime: z.string().trim().optional().default('22:30'),
+  workingDays: z.array(z.number().int().min(0).max(6)).optional().default([0, 1, 2, 3, 4, 5, 6]),
+  manualOverride: z.enum(['AUTO', 'FORCE_OPEN', 'FORCE_CLOSED']).optional().default('AUTO'),
+  closureReason: z.string().trim().optional().nullable(),
+  holidayNote: z.string().trim().optional().nullable(),
   isActive: z.boolean().default(true),
 });
 
@@ -68,6 +80,9 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
 
   // --- PRODUCTS CRUD ---
   router.get('/products', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
     const includeArchived = req.query.includeArchived === 'true';
     let query = supabaseAdmin
       .from('products')
@@ -76,6 +91,12 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
 
     if (!includeArchived) {
       query = query.eq('is_archived', false);
+    }
+    if (scope.mode === 'ONE') {
+      query = query.eq('restaurant_id', scope.restaurantId);
+    } else if (scope.mode === 'MANY') {
+      if (scope.restaurantIds.length === 0) return res.json({ products: [] });
+      query = query.in('restaurant_id', scope.restaurantIds);
     }
 
     const { data, error } = await query;
@@ -105,12 +126,20 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     const p = parsed.data;
     let restaurantId = p.restaurantId;
     if (!restaurantId) {
-      const { data: defRest } = await supabaseAdmin
-        .from('restaurants')
-        .select('id')
-        .eq('is_default', true)
-        .maybeSingle();
-      restaurantId = defRest?.id || null;
+      if (!req.admin.isOwner && req.admin.assignedRestaurantIds?.length > 0) {
+        restaurantId = req.admin.assignedRestaurantIds[0];
+      } else {
+        const { data: defRest } = await supabaseAdmin
+          .from('restaurants')
+          .select('id')
+          .eq('is_default', true)
+          .maybeSingle();
+        restaurantId = defRest?.id || null;
+      }
+    }
+
+    if (!canAdminAccessRestaurant(req.admin, restaurantId)) {
+      return res.status(403).json({ error: 'Forbidden: you are not assigned to this restaurant' });
     }
 
     const { data, error } = await supabaseAdmin
@@ -149,6 +178,16 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.patch('/products/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingProd } = await supabaseAdmin
+      .from('products')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingProd) return res.status(404).json({ error: 'Product not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingProd.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: product belongs to an unassigned restaurant' });
+    }
+
     const parsed = productSchema.partial().safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -157,6 +196,9 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     }
 
     const p = parsed.data;
+    if (p.restaurantId !== undefined && !canAdminAccessRestaurant(req.admin, p.restaurantId)) {
+      return res.status(403).json({ error: 'Forbidden: cannot move product to an unassigned restaurant' });
+    }
     const updates = { updated_at: new Date().toISOString() };
     if (p.name !== undefined) updates.name = p.name;
     if (p.categoryId !== undefined) updates.category_id = p.categoryId;
@@ -218,6 +260,16 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.delete('/products/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingProd } = await supabaseAdmin
+      .from('products')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingProd) return res.status(404).json({ error: 'Product not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingProd.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: product belongs to an unassigned restaurant' });
+    }
+
     // Archive safely if referenced by historical order_items
     const { count } = await supabaseAdmin
       .from('order_items')
@@ -342,16 +394,31 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     }
   }
 
-  router.get('/categories', auth, async (_req, res) => {
+  router.get('/categories', auth, async (req, res) => {
+    const scope = resolveAdminRestaurantScope(req.admin, req.query.restaurantId);
+    if (scope.errorStatus) return res.status(scope.errorStatus).json({ error: scope.error });
+
+    let catQuery = supabaseAdmin
+      .from('categories')
+      .select('*')
+      .order('sort_order', { ascending: true });
+    let prodQuery = supabaseAdmin
+      .from('products')
+      .select('id, category_id, restaurant_id')
+      .eq('is_archived', false);
+
+    if (scope.mode === 'ONE') {
+      catQuery = catQuery.eq('restaurant_id', scope.restaurantId);
+      prodQuery = prodQuery.eq('restaurant_id', scope.restaurantId);
+    } else if (scope.mode === 'MANY') {
+      if (scope.restaurantIds.length === 0) return res.json({ categories: [] });
+      catQuery = catQuery.in('restaurant_id', scope.restaurantIds);
+      prodQuery = prodQuery.in('restaurant_id', scope.restaurantIds);
+    }
+
     const [{ data: categories, error }, { data: products }, storageMap] = await Promise.all([
-      supabaseAdmin
-        .from('categories')
-        .select('*')
-        .order('sort_order', { ascending: true }),
-      supabaseAdmin
-        .from('products')
-        .select('id, category_id')
-        .eq('is_archived', false),
+      catQuery,
+      prodQuery,
       getCategoryStorageMap(),
     ]);
 
@@ -473,6 +540,23 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
       });
     }
     const c = parsed.data;
+    let restaurantId = c.restaurantId;
+    if (!restaurantId) {
+      if (!req.admin.isOwner && req.admin.assignedRestaurantIds?.length > 0) {
+        restaurantId = req.admin.assignedRestaurantIds[0];
+      } else {
+        const { data: defRest } = await supabaseAdmin
+          .from('restaurants')
+          .select('id')
+          .eq('is_default', true)
+          .maybeSingle();
+        restaurantId = defRest?.id || null;
+      }
+    }
+    if (!canAdminAccessRestaurant(req.admin, restaurantId)) {
+      return res.status(403).json({ error: 'Forbidden: you are not assigned to this restaurant' });
+    }
+
     const { data, error } = await supabaseAdmin
       .from('categories')
       .insert({
@@ -481,7 +565,7 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
         description: c.description,
         sort_order: c.sortOrder,
         is_active: c.isActive,
-        restaurant_id: c.restaurantId || null,
+        restaurant_id: restaurantId,
       })
       .select('*')
       .single();
@@ -508,6 +592,16 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.patch('/categories/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingCat } = await supabaseAdmin
+      .from('categories')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingCat) return res.status(404).json({ error: 'Category not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingCat.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: category belongs to an unassigned restaurant' });
+    }
+
     const parsed = categorySchema.partial().safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'Invalid category update' });
@@ -535,6 +629,16 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.delete('/categories/:id', auth, managerOrOwner, async (req, res) => {
+    const { data: existingCat } = await supabaseAdmin
+      .from('categories')
+      .select('id, restaurant_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (!existingCat) return res.status(404).json({ error: 'Category not found' });
+    if (!canAdminAccessRestaurant(req.admin, existingCat.restaurant_id)) {
+      return res.status(403).json({ error: 'Forbidden: category belongs to an unassigned restaurant' });
+    }
+
     const reassignToCategoryId = req.body?.reassignToCategoryId || req.query.reassignTo;
     const { count } = await supabaseAdmin
       .from('products')
@@ -567,10 +671,21 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     return res.json({ deleted: true });
   });
 
-  // --- FUTURE MULTI-RESTAURANT MANAGEMENT (Admin Portal Only) ---
-  router.get('/restaurants', auth, async (_req, res) => {
+  // --- MULTI-RESTAURANT MANAGEMENT ---
+  router.get('/restaurants', auth, async (req, res) => {
+    let restQuery = supabaseAdmin
+      .from('restaurants')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if (!req.admin.isOwner) {
+      const allowed = req.admin.assignedRestaurantIds || [];
+      if (allowed.length === 0) return res.json({ restaurants: [] });
+      restQuery = restQuery.in('id', allowed);
+    }
+
     const [{ data: restaurants, error }, { data: products }] = await Promise.all([
-      supabaseAdmin.from('restaurants').select('*').order('created_at', { ascending: true }),
+      restQuery,
       supabaseAdmin.from('products').select('id, restaurant_id').eq('is_archived', false),
     ]);
     if (error) return res.status(500).json({ error: 'Failed to load restaurants' });
@@ -583,23 +698,45 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     return res.json({
       restaurants: (restaurants || []).map((r) => ({
         ...r,
+        logoUrl: r.logo_path
+          ? supabaseAdmin.storage.from('product-images').getPublicUrl(r.logo_path)?.data?.publicUrl || null
+          : null,
         productCount: counts[r.id] || 0,
       })),
     });
   });
 
-  router.post('/restaurants', auth, async (req, res) => {
+  router.post('/restaurants', auth, requireOwner, async (req, res) => {
     const parsed = restaurantSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid restaurant payload' });
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid restaurant payload',
+      });
     }
     const r = parsed.data;
+    const finalSlug = (
+      r.slug ||
+      r.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') ||
+      `restaurant-${Date.now()}`
+    ).toLowerCase();
     const { data, error } = await supabaseAdmin
       .from('restaurants')
       .insert({
         name: r.name,
-        slug: r.slug.toLowerCase(),
+        slug: finalSlug,
         description: r.description,
+        contact_number: r.contactNumber?.trim() || null,
+        secondary_contact_number: r.secondaryContactNumber?.trim() || null,
+        address: r.address || 'VIT-AP Main Gate',
+        opening_time: r.openingTime || '08:00',
+        closing_time: r.closingTime || '22:30',
+        working_days: r.workingDays || [0, 1, 2, 3, 4, 5, 6],
+        manual_override: r.manualOverride || 'AUTO',
+        closure_reason: r.closureReason?.trim() || null,
+        holiday_note: r.holidayNote?.trim() || null,
         is_active: r.isActive,
         is_default: false,
       })
@@ -609,20 +746,47 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
     if (error || !data) {
       return res.status(400).json({ error: error?.message || 'Failed to create restaurant' });
     }
-    await recordAuditLog(supabaseAdmin, req.admin, 'RESTAURANT_CREATED', 'restaurants', data.id);
+
+    // Seed per-restaurant 7-day business hours
+    const workingSet = new Set(r.workingDays || [0, 1, 2, 3, 4, 5, 6]);
+    const hourRows = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      restaurant_id: data.id,
+      day_of_week: day,
+      open_time: r.openingTime || '08:00',
+      close_time: r.closingTime || '22:30',
+      is_closed: !workingSet.has(day),
+    }));
+    await supabaseAdmin.from('business_hours').insert(hourRows);
+
+    await recordAuditLog(supabaseAdmin, req.admin, 'RESTAURANT_CREATED', 'restaurants', data.id, {
+      name: data.name,
+    });
     return res.status(201).json({ restaurant: data });
   });
 
-  router.patch('/restaurants/:id', auth, async (req, res) => {
+  router.patch('/restaurants/:id', auth, requireOwner, async (req, res) => {
     const parsed = restaurantSchema.partial().safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid restaurant update' });
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid restaurant update',
+      });
     }
     const r = parsed.data;
     const updates = { updated_at: new Date().toISOString() };
     if (r.name !== undefined) updates.name = r.name;
     if (r.slug !== undefined) updates.slug = r.slug.toLowerCase();
     if (r.description !== undefined) updates.description = r.description;
+    if (r.contactNumber !== undefined) updates.contact_number = r.contactNumber?.trim() || null;
+    if (r.secondaryContactNumber !== undefined) {
+      updates.secondary_contact_number = r.secondaryContactNumber?.trim() || null;
+    }
+    if (r.address !== undefined) updates.address = r.address;
+    if (r.openingTime !== undefined) updates.opening_time = r.openingTime;
+    if (r.closingTime !== undefined) updates.closing_time = r.closingTime;
+    if (r.workingDays !== undefined) updates.working_days = r.workingDays;
+    if (r.manualOverride !== undefined) updates.manual_override = r.manualOverride;
+    if (r.closureReason !== undefined) updates.closure_reason = r.closureReason?.trim() || null;
+    if (r.holidayNote !== undefined) updates.holiday_note = r.holidayNote?.trim() || null;
     if (r.isActive !== undefined) updates.is_active = r.isActive;
 
     const { data, error } = await supabaseAdmin
@@ -640,8 +804,62 @@ export function createAdminCatalogRouter({ supabaseAdmin, jwtSecret }) {
   });
 
   router.post(
+    '/restaurants/:id/logo',
+    auth,
+    requireOwner,
+    upload.single('image'),
+    async (req, res) => {
+      try {
+        if (!req.file) {
+          return res.status(400).json({ error: 'Logo image file is required' });
+        }
+        const ext = req.file.mimetype.split('/')[1] || 'png';
+        const filePath = `restaurants/${req.params.id}-${Date.now()}.${ext}`;
+
+        const { error: uploadErr } = await supabaseAdmin.storage
+          .from('product-images')
+          .upload(filePath, req.file.buffer, {
+            contentType: req.file.mimetype,
+            upsert: true,
+          });
+
+        if (uploadErr) {
+          return res.status(500).json({ error: uploadErr.message || 'Storage upload failed' });
+        }
+
+        const { data: updated, error: dbErr } = await supabaseAdmin
+          .from('restaurants')
+          .update({ logo_path: filePath, updated_at: new Date().toISOString() })
+          .eq('id', req.params.id)
+          .select('id, logo_path')
+          .single();
+
+        if (dbErr) return res.status(500).json({ error: 'Failed to save restaurant logo path' });
+
+        const publicUrl =
+          supabaseAdmin.storage.from('product-images').getPublicUrl(filePath)?.data
+            ?.publicUrl || null;
+
+        await recordAuditLog(
+          supabaseAdmin,
+          req.admin,
+          'RESTAURANT_LOGO_UPLOADED',
+          'restaurants',
+          req.params.id,
+          { filePath }
+        );
+
+        return res.json({ logoPath: updated.logo_path, logoUrl: publicUrl });
+      } catch (err) {
+        return res.status(500).json({ error: err.message || 'Logo upload failed' });
+      }
+    }
+  );
+
+  router.post(
     '/restaurants/move-products',
     auth,
+    requireOwner,
     async (req, res) => {
       const schema = z.object({
         productIds: z.array(z.string().uuid()).min(1),

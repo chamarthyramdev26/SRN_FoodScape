@@ -6,11 +6,13 @@ import { Card } from '../../components/common/Card';
 import { FoodArtwork } from '../../components/common/FoodArtwork';
 import { Input } from '../../components/common/Input';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 import { apiRequest, getApiBaseUrl } from '../../services/apiClient';
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 export function AdminCategoriesPage() {
+  const { activeRestaurantParam, restaurants } = useAdminAuth();
   const [categories, setCategories] = useState([]);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -31,7 +33,10 @@ export function AdminCategoriesPage() {
 
   const load = async () => {
     try {
-      const data = await apiRequest('/api/admin/categories');
+      const rq = activeRestaurantParam
+        ? `?restaurantId=${encodeURIComponent(activeRestaurantParam)}`
+        : '';
+      const data = await apiRequest(`/api/admin/categories${rq}`);
       setCategories(data.categories || []);
     } catch (err) {
       setError(err.message);
@@ -40,7 +45,7 @@ export function AdminCategoriesPage() {
 
   useEffect(() => {
     load();
-  }, []);
+  }, [activeRestaurantParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!newImageFile) {
@@ -118,6 +123,11 @@ export function AdminCategoriesPage() {
           slug: slug.trim() || name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
           description: description.trim(),
           sortOrder: categories.length + 1,
+          ...(activeRestaurantParam
+            ? { restaurantId: activeRestaurantParam }
+            : restaurants[0]?.id
+            ? { restaurantId: restaurants[0].id }
+            : {}),
         },
       });
       const createdId = res?.category?.id;

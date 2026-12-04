@@ -31,6 +31,7 @@ export function generateDailyOrdersPdfBuffer({
   dateLabel,
   orders = [],
   summary = {},
+  restaurant = null,
 }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 36 });
@@ -39,6 +40,11 @@ export function generateDailyOrdersPdfBuffer({
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
+
+    const brandName = (restaurant?.name || 'SRN FOODSCAPE').toUpperCase();
+    const subtitle = restaurant
+      ? `${restaurant.address || 'VIT-AP Main Gate'}${restaurant.contact_number ? ` • ${restaurant.contact_number}` : ''} • Daily Operations Report`
+      : 'All Restaurants • Daily Operations Report';
 
     // 1. HEADER (Racing Red full-width band)
     doc.rect(0, 0, doc.page.width, 96).fill('#D71920');
@@ -53,7 +59,7 @@ export function generateDailyOrdersPdfBuffer({
       .fillColor('#FFFFFF')
       .font('Helvetica-Bold')
       .fontSize(20)
-      .text('SRN FOODSCAPE', textX, 22);
+      .text(brandName, textX, 22);
 
     doc
       .fillColor('#E9B84C')
@@ -65,7 +71,7 @@ export function generateDailyOrdersPdfBuffer({
       .fillColor('#F7F0E5')
       .font('Helvetica')
       .fontSize(8.5)
-      .text('VIT-AP Main Gate • Daily Operations Report', textX, 60);
+      .text(subtitle, textX, 60, { width: 230 });
 
     doc
       .fillColor('#FFFFFF')
