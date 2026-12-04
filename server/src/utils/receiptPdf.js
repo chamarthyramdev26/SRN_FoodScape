@@ -239,7 +239,7 @@ export function generateOrderReceiptBuffer(order, items = [], restaurant = null)
       .font('Helvetica')
       .fontSize(9)
       .text(
-        'Please present this Order ID at the VIT-AP Main Gate counter. Payment is collected via UPI or Cash at handover.',
+        'Tell your name and Order ID at VIT-AP Main Gate. Payment is collected via UPI or Cash while receiving your order.',
         48,
         y,
         { width: doc.page.width - 96 }
